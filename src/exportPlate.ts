@@ -1,4 +1,5 @@
-import type { PlateColor, PlateState } from './types'
+import { getSamplerCurvePoints, getSamplerSamplePoints } from './core/sampler'
+import type { PlateColor, PlateState, Point2, Vec3 } from './core/types'
 
 function escapeXml(value: string) {
   return value
@@ -24,26 +25,40 @@ export function buildPlateSvg(state: PlateState, colors: PlateColor[]) {
   const radiusY = isDisc ? 340 : 305
   const clipShape = isDisc
     ? `<circle cx="${centerX}" cy="${centerY}" r="${radiusX}"/>`
-    : `<ellipse cx="${centerX}" cy="${centerY}" rx="${radiusX}" ry="${radiusY}"/>`
+    : `<rect x="120" y="145" width="960" height="530" rx="42"/>`
+
+  const project2d = (point: Point2) => ({
+    x: centerX + point.x * radiusX,
+    y: centerY + point.y * radiusY,
+  })
+  const project3d = (point: Vec3) => ({
+    x: centerX + point[0] * radiusX,
+    y: centerY - point[1] * radiusY,
+  })
+
+  const handles2d = state.handles2d.map(project2d)
+  const curve3d = getSamplerCurvePoints(state.sampler, 128).map(project3d)
+  const samples3d = getSamplerSamplePoints(state.sampler).map(project3d)
+  const path3d = curve3d
+    .map((point, index) => `${index === 0 ? 'M' : 'L'}${point.x.toFixed(2)} ${point.y.toFixed(2)}`)
+    .join(' ')
   const outlineShape = isDisc
     ? `<circle cx="${centerX}" cy="${centerY}" r="${radiusX}" fill="none" stroke="${foreground}" stroke-opacity=".72" stroke-width="2"/>`
-    : `<ellipse cx="${centerX}" cy="${centerY}" rx="${radiusX}" ry="${radiusY}" fill="none" stroke="${foreground}" stroke-opacity=".72" stroke-width="2"/>`
+    : `<path d="${path3d}" fill="none" stroke="${foreground}" stroke-opacity=".82" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>`
 
-  const handles = isDisc ? state.handles2d : state.handles3d
-  const handlePoints = handles
-    .map((handle, index) => {
-      const x = centerX + handle.x * radiusX
-      const y = centerY + handle.y * radiusY
-      return `<circle cx="${x}" cy="${y}" r="10" fill="${foreground}" stroke="#0b0b0d" stroke-width="3"/><text x="${x}" y="${y + 4}" text-anchor="middle" font-family="Arial, sans-serif" font-size="10" font-weight="700" fill="#0b0b0d">${index + 1}</text>`
+  const markerPoints = isDisc ? handles2d : samples3d
+  const handlePoints = markerPoints
+    .map((point, index) => {
+      return `<circle cx="${point.x}" cy="${point.y}" r="10" fill="${foreground}" stroke="#0b0b0d" stroke-width="3"/><text x="${point.x}" y="${point.y + 4}" text-anchor="middle" font-family="Arial, sans-serif" font-size="10" font-weight="700" fill="#0b0b0d">${index + 1}</text>`
     })
     .join('')
-  const handleLines = handles
-    .map((handle) => {
-      const x = centerX + handle.x * radiusX
-      const y = centerY + handle.y * radiusY
-      return `<line x1="${centerX}" y1="${centerY}" x2="${x}" y2="${y}" stroke="${foreground}" stroke-opacity=".32" stroke-width="1.5"/>`
-    })
-    .join('')
+  const handleLines = isDisc
+    ? handles2d
+        .map((point) => {
+          return `<line x1="${centerX}" y1="${centerY}" x2="${point.x}" y2="${point.y}" stroke="${foreground}" stroke-opacity=".32" stroke-width="1.5"/>`
+        })
+        .join('')
+    : ''
 
   const columns = colors.length > 5 ? 2 : 1
   const rows = Math.ceil(colors.length / columns)
@@ -73,7 +88,7 @@ export function buildPlateSvg(state: PlateState, colors: PlateColor[]) {
   </defs>
   ${background !== 'none' ? `<rect width="1200" height="1200" fill="${background}"/>` : ''}
   <text x="72" y="70" font-family="Arial, sans-serif" font-size="18" font-weight="700" letter-spacing="4" fill="${foreground}">KROMAWEFT</text>
-  <text x="1128" y="70" text-anchor="end" font-family="Arial, sans-serif" font-size="15" fill="${foreground}" fill-opacity=".62">${isDisc ? '2D SPECTRAL DISC' : '3D SYMMETRIC ELLIPSE'}</text>
+  <text x="1128" y="70" text-anchor="end" font-family="Arial, sans-serif" font-size="15" fill="${foreground}" fill-opacity=".62">${isDisc ? '2D SPECTRAL DISC' : `3D ${state.sampler.kind.toUpperCase()} SAMPLER`}</text>
   <text x="72" y="116" font-family="Arial, sans-serif" font-size="30" font-weight="700" fill="${foreground}">${escapeXml(state.name || 'Untitled plate')}</text>
   <g clip-path="url(#plate-clip)">
     <g transform="rotate(-12 ${centerX} ${centerY})">
@@ -100,11 +115,7 @@ export function svgBlob(state: PlateState, colors: PlateColor[]) {
   return new Blob([buildPlateSvg(state, colors)], { type: 'image/svg+xml' })
 }
 
-export async function pngBlob(
-  state: PlateState,
-  colors: PlateColor[],
-  size: number,
-) {
+export async function pngBlob(state: PlateState, colors: PlateColor[], size: number) {
   const svg = buildPlateSvg(state, colors)
   const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }))
   try {

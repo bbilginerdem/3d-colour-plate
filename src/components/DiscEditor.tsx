@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { clamp, lerp, oklchToRgb } from '../color'
-import type { PlateState, Point2 } from '../types'
+import { clamp, lerp, oklchToRgb } from '../core/color'
+import type { PlateState, Point2 } from '../core/types'
 
 interface DiscEditorProps {
   state: PlateState
@@ -35,23 +35,16 @@ export function DiscEditor({ state, onHandlesChange }: DiscEditorProps) {
 
     for (let y = 0; y < resolution; y += 1) {
       for (let x = 0; x < resolution; x += 1) {
-        const normalizedX = (x + 0.5) / resolution * 2 - 1
-        const normalizedY = (y + 0.5) / resolution * 2 - 1
+        const normalizedX = ((x + 0.5) / resolution) * 2 - 1
+        const normalizedY = ((y + 0.5) / resolution) * 2 - 1
         const radius = Math.hypot(normalizedX, normalizedY)
         if (radius > 1) continue
 
         const angle = Math.atan2(normalizedY, normalizedX)
         const hueAmount = (angle + Math.PI) / (Math.PI * 2)
-        const hue =
-          state.hue.min + (state.hue.max - state.hue.min) * hueAmount
-        const chroma =
-          state.chroma.min +
-          (state.chroma.max - state.chroma.min) * radius
-        const [red, green, blue] = oklchToRgb(
-          lerp(0.98, midpoint, radius),
-          chroma,
-          hue,
-        )
+        const hue = state.hue.min + (state.hue.max - state.hue.min) * hueAmount
+        const chroma = state.chroma.min + (state.chroma.max - state.chroma.min) * radius
+        const [red, green, blue] = oklchToRgb(lerp(0.98, midpoint, radius), chroma, hue)
         const offset = (y * resolution + x) * 4
         image.data[offset] = Math.round(red * 255)
         image.data[offset + 1] = Math.round(green * 255)
@@ -67,8 +60,8 @@ export function DiscEditor({ state, onHandlesChange }: DiscEditorProps) {
     const svg = svgRef.current
     if (!svg) return { x: 0, y: 0 }
     const bounds = svg.getBoundingClientRect()
-    const x = ((event.clientX - bounds.left) / bounds.width * SIZE - CENTER) / RADIUS
-    const y = ((event.clientY - bounds.top) / bounds.height * SIZE - CENTER) / RADIUS
+    const x = (((event.clientX - bounds.left) / bounds.width) * SIZE - CENTER) / RADIUS
+    const y = (((event.clientY - bounds.top) / bounds.height) * SIZE - CENTER) / RADIUS
     const radius = Math.hypot(x, y)
     const scale = radius > 0.92 ? 0.92 / radius : 1
     return { x: x * scale, y: y * scale }
@@ -101,7 +94,12 @@ export function DiscEditor({ state, onHandlesChange }: DiscEditorProps) {
 
   return (
     <div className="disc-editor">
-      <canvas ref={canvasRef} className="disc-field" aria-hidden="true" />
+      <canvas
+        ref={canvasRef}
+        className="disc-field"
+        role="img"
+        aria-label="Spectral colour field"
+      />
       <svg
         ref={svgRef}
         className="disc-overlay"
@@ -141,6 +139,7 @@ export function DiscEditor({ state, onHandlesChange }: DiscEditorProps) {
         />
         <circle cx={CENTER} cy={CENTER} r="5" fill="#f7f4ee" />
         {state.handles2d.map((handle, index) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: handles are four stable anchor slots
           <g key={index}>
             <circle
               cx={CENTER + handle.x * RADIUS}

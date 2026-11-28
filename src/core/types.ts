@@ -1,17 +1,28 @@
 export type WorkspaceMode = '2d' | '3d'
-export type ShapeId = 'disc' | 'symmetric-ellipse'
 export type MappingMode = 'lightness'
 export type ColourCount = 3 | 5 | 7 | 9
 export type BackgroundMode = 'dark' | 'light' | 'transparent'
 export type ColourRole = 'Primary' | 'Secondary' | 'Accent' | 'Background' | 'Text' | 'Extra'
+export type Vec3 = [number, number, number]
+
+export type SamplerKind =
+  | 'line'
+  | 'arc'
+  | 'ring'
+  | 'polygon'
+  | 'star'
+  | 'helix'
+  | 'lissajous'
+  | 'rose'
+  | 'custom'
+
+export type SamplerSpace = 'oklab' | 'oklch'
+export type SamplingDistribution = 'arc-length' | 'uniform-t'
+export type GamutPolicy = 'css' | 'clip'
 
 export interface Point2 {
   x: number
   y: number
-}
-
-export interface Point3 extends Point2 {
-  z: number
 }
 
 export interface NumericRange {
@@ -19,11 +30,30 @@ export interface NumericRange {
   max: number
 }
 
+export interface SamplerTransform {
+  position: Vec3
+  rotation: Vec3
+  scale: number
+}
+
+export interface SamplerState {
+  kind: SamplerKind
+  space: SamplerSpace
+  params: Record<string, number>
+  transform: SamplerTransform
+  formula?: { x: string; y: string; z: string }
+  sampling: {
+    count: ColourCount
+    distribution: SamplingDistribution
+    phase: number
+  }
+  gamutPolicy: GamutPolicy
+}
+
 export interface PlateState {
-  version: 1
+  schemaVersion: 2
   name: string
   workspace: WorkspaceMode
-  shape: ShapeId
   mapping: MappingMode
   colorCount: ColourCount
   hue: NumericRange
@@ -31,13 +61,14 @@ export interface PlateState {
   lightness: NumericRange
   symmetry: boolean
   handles2d: Point2[]
-  handles3d: Point3[]
+  sampler: SamplerState
   background: BackgroundMode
   showLegend: boolean
   roles: ColourRole[]
 }
 
 export interface PlateColor {
+  id: string
   hex: string
   oklch: [number, number, number]
   role: ColourRole

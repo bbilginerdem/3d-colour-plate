@@ -1,5 +1,5 @@
 import Color from 'colorjs.io'
-import type { ColourRole, PlateColor } from './types'
+import type { ColourRole, GamutPolicy, PlateColor } from './types'
 
 export interface RawColor {
   hex: string
@@ -9,8 +9,7 @@ export interface RawColor {
 export const clamp = (value: number, min: number, max: number) =>
   Math.min(max, Math.max(min, value))
 
-export const lerp = (start: number, end: number, amount: number) =>
-  start + (end - start) * amount
+export const lerp = (start: number, end: number, amount: number) => start + (end - start) * amount
 
 export const normalizeHue = (hue: number) => ((hue % 360) + 360) % 360
 
@@ -18,25 +17,23 @@ export function oklchToRgb(
   lightness: number,
   chroma: number,
   hue: number,
+  gamutPolicy: GamutPolicy = 'css',
 ): [number, number, number] {
-  const color = new Color('oklch', [
-    clamp(lightness, 0, 1),
-    Math.max(0, chroma),
-    normalizeHue(hue),
-  ])
+  const color = new Color('oklch', [clamp(lightness, 0, 1), Math.max(0, chroma), normalizeHue(hue)])
   const mapped = color.inGamut('srgb')
     ? color
-    : color.toGamut({ space: 'srgb' })
+    : color.toGamut({ space: 'srgb', method: gamutPolicy })
   const coords = mapped.to('srgb').coords
-  return [
-    clamp(coords[0] ?? 0, 0, 1),
-    clamp(coords[1] ?? 0, 0, 1),
-    clamp(coords[2] ?? 0, 0, 1),
-  ]
+  return [clamp(coords[0] ?? 0, 0, 1), clamp(coords[1] ?? 0, 0, 1), clamp(coords[2] ?? 0, 0, 1)]
 }
 
-export function oklchToHex(lightness: number, chroma: number, hue: number) {
-  const [red, green, blue] = oklchToRgb(lightness, chroma, hue)
+export function oklchToHex(
+  lightness: number,
+  chroma: number,
+  hue: number,
+  gamutPolicy: GamutPolicy = 'css',
+) {
+  const [red, green, blue] = oklchToRgb(lightness, chroma, hue, gamutPolicy)
   const channel = (value: number) =>
     Math.round(value * 255)
       .toString(16)
@@ -100,5 +97,9 @@ export function assignRoles(colors: RawColor[]): PlateColor[] {
     )
   }
 
-  return colors.map((color, index) => ({ ...color, role: roles[index] }))
+  return colors.map((color, index) => ({
+    ...color,
+    id: `sample-${index}`,
+    role: roles[index],
+  }))
 }

@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react'
-import type { ColourRole, PlateColor } from '../types'
+import type { ColourRole, PlateColor } from '../core/types'
 
 interface AppPreviewProps {
   colors: PlateColor[]

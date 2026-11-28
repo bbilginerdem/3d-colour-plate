@@ -1,5 +1,5 @@
-import { generatePalette, presets } from '../plate'
-import type { PlateState } from '../types'
+import { generatePalette, presets } from '../core/plate'
+import type { PlateState } from '../core/types'
 
 interface PresetGalleryProps {
   onSelect: (plate: PlateState) => void
@@ -26,13 +26,13 @@ export function PresetGallery({ onSelect }: PresetGalleryProps) {
               onClick={() => onSelect(preset)}
             >
               <div className="preset-swatches">
-                {colors.map((color, index) => (
-                  <span key={`${color.hex}-${index}`} style={{ background: color.hex }} />
+                {colors.map((color) => (
+                  <span key={color.id} style={{ background: color.hex }} />
                 ))}
               </div>
               <div className="preset-meta">
                 <strong>{preset.name}</strong>
-                <small>{preset.workspace === '2d' ? '2D disc' : '3D ellipse'}</small>
+                <small>{preset.workspace === '2d' ? '2D disc' : '3D graph'}</small>
               </div>
             </button>
           )

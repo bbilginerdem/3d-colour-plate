@@ -1,6 +1,6 @@
-import { roleNames } from '../plate'
-import { textColorFor } from '../color'
-import type { ColourRole, PlateColor } from '../types'
+import { textColorFor } from '../core/color'
+import { roleNames } from '../core/plate'
+import type { ColourRole, PlateColor } from '../core/types'
 
 interface PalettePanelProps {
   colors: PlateColor[]
@@ -11,7 +11,7 @@ export function PalettePanel({ colors, onRoleChange }: PalettePanelProps) {
   return (
     <div className="palette-panel">
       {colors.map((color, index) => (
-        <div className="colour-card" key={`${color.hex}-${index}`}>
+        <div className="colour-card" key={color.id}>
           <div
             className="colour-swatch"
             style={{
@@ -25,9 +25,7 @@ export function PalettePanel({ colors, onRoleChange }: PalettePanelProps) {
             <select
               aria-label={`Role for colour ${index + 1}`}
               value={color.role}
-              onChange={(event) =>
-                onRoleChange(index, event.target.value as ColourRole)
-              }
+              onChange={(event) => onRoleChange(index, event.target.value as ColourRole)}
             >
               {roleNames.map((role) => (
                 <option value={role} key={role}>

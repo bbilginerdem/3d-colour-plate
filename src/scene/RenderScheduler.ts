@@ -12,16 +12,13 @@ export class RenderScheduler {
   private disposed = false
   private readonly requestFrame: FrameRequest
   private readonly cancelFrame: FrameCancel
-  private readonly render: () => boolean | void
+  private readonly render: () => boolean | undefined
 
-  constructor(render: () => boolean | void, options: RenderSchedulerOptions = {}) {
+  constructor(render: () => boolean | undefined, options: RenderSchedulerOptions = {}) {
     this.render = render
     this.requestFrame =
-      options.requestFrame ??
-      ((callback) => window.requestAnimationFrame(callback))
-    this.cancelFrame =
-      options.cancelFrame ??
-      ((handle) => window.cancelAnimationFrame(handle))
+      options.requestFrame ?? ((callback) => window.requestAnimationFrame(callback))
+    this.cancelFrame = options.cancelFrame ?? ((handle) => window.cancelAnimationFrame(handle))
   }
 
   private readonly runFrame: FrameRequestCallback = () => {

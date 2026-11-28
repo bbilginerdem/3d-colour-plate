@@ -1,69 +1,78 @@
-import { useCallback, useState } from 'react'
-import type { PlateState } from './types'
-
-interface HistoryState {
-  past: PlateState[]
-  present: PlateState
-  future: PlateState[]
-}
+import { useCallback, useRef, useState } from 'react'
+import {
+  commitPlateTransaction,
+  createPlateHistory,
+  loadPlateHistory,
+  type PlateHistoryState,
+  redoPlateHistory,
+  undoPlateHistory,
+  updatePlateHistory,
+} from './core/history'
+import type { PlateState } from './core/types'
 
 export function usePlateHistory(initial: PlateState) {
-  const [history, setHistory] = useState<HistoryState>({
-    past: [],
-    present: initial,
-    future: [],
-  })
+  const [history, setHistory] = useState<PlateHistoryState>(() => createPlateHistory(initial))
+  const presentRef = useRef(initial)
+  const transactionRef = useRef<PlateState | null>(null)
+  presentRef.current = history.present
 
   const update = useCallback(
-    (updater: PlateState | ((current: PlateState) => PlateState)) => {
+    (
+      updater: PlateState | ((current: PlateState) => PlateState),
+      options: { history?: boolean } = {},
+    ) => {
       setHistory((current) => {
-        const next =
-          typeof updater === 'function' ? updater(current.present) : updater
-        if (JSON.stringify(next) === JSON.stringify(current.present)) return current
-        return {
-          past: [...current.past.slice(-59), current.present],
-          present: next,
-          future: [],
-        }
+        const next = typeof updater === 'function' ? updater(current.present) : updater
+        return updatePlateHistory(current, next, options.history ?? true)
       })
     },
     [],
   )
 
+  const replace = useCallback((next: PlateState) => {
+    transactionRef.current = null
+    presentRef.current = next
+    setHistory(createPlateHistory(next))
+  }, [])
+
   const load = useCallback((next: PlateState) => {
-    setHistory((current) => ({
-      past: [...current.past.slice(-59), current.present],
-      present: next,
-      future: [],
-    }))
+    transactionRef.current = null
+    setHistory((current) => loadPlateHistory(current, next))
+  }, [])
+
+  const beginTransaction = useCallback(() => {
+    transactionRef.current = presentRef.current
+  }, [])
+
+  const commitTransaction = useCallback(() => {
+    const transactionStart = transactionRef.current
+    if (!transactionStart) return
+    transactionRef.current = null
+    setHistory((current) => commitPlateTransaction(current, transactionStart))
+  }, [])
+
+  const cancelTransaction = useCallback(() => {
+    transactionRef.current = null
   }, [])
 
   const undo = useCallback(() => {
-    setHistory((current) => {
-      if (!current.past.length) return current
-      return {
-        past: current.past.slice(0, -1),
-        present: current.past[current.past.length - 1],
-        future: [current.present, ...current.future],
-      }
-    })
+    transactionRef.current = null
+    setHistory(undoPlateHistory)
   }, [])
 
   const redo = useCallback(() => {
-    setHistory((current) => {
-      if (!current.future.length) return current
-      return {
-        past: [...current.past, current.present],
-        present: current.future[0],
-        future: current.future.slice(1),
-      }
-    })
+    transactionRef.current = null
+    setHistory(redoPlateHistory)
   }, [])
 
   return {
     state: history.present,
     update,
+    replace,
     load,
+    beginTransaction,
+    commitTransaction,
+    cancelTransaction,
     undo,
     redo,
     canUndo: history.past.length > 0,

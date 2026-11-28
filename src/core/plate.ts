@@ -1,11 +1,12 @@
 import { assignRoles, clamp, lerp, normalizeHue, oklchToHex } from './color'
+import { createSamplerState, getSamplerSamplePoints } from './sampler'
 import type {
   ColourCount,
   ColourRole,
   PlateColor,
   PlateState,
   Point2,
-  Point3,
+  Vec3,
   WorkspaceMode,
 } from './types'
 
@@ -16,19 +17,11 @@ const defaultHandles2d: Point2[] = [
   { x: 0, y: -0.74 },
 ]
 
-const defaultHandles3d: Point3[] = [
-  { x: 0.78, y: 0, z: 0.15 },
-  { x: 0, y: 0.68, z: -0.2 },
-  { x: -0.78, y: 0, z: 0.35 },
-  { x: 0, y: -0.68, z: -0.1 },
-]
-
 export function createDefaultPlate(overrides: Partial<PlateState> = {}): PlateState {
   return {
-    version: 1,
+    schemaVersion: 2,
     name: 'Untitled plate',
     workspace: '2d',
-    shape: 'disc',
     mapping: 'lightness',
     colorCount: 5,
     hue: { min: 0, max: 360 },
@@ -36,7 +29,7 @@ export function createDefaultPlate(overrides: Partial<PlateState> = {}): PlateSt
     lightness: { min: 0.32, max: 0.82 },
     symmetry: true,
     handles2d: defaultHandles2d.map((point) => ({ ...point })),
-    handles3d: defaultHandles3d.map((point) => ({ ...point })),
+    sampler: createSamplerState('ring'),
     background: 'dark',
     showLegend: true,
     roles: [],
@@ -45,11 +38,7 @@ export function createDefaultPlate(overrides: Partial<PlateState> = {}): PlateSt
 }
 
 export function withWorkspace(state: PlateState, workspace: WorkspaceMode): PlateState {
-  return {
-    ...state,
-    workspace,
-    shape: workspace === '2d' ? 'disc' : 'symmetric-ellipse',
-  }
+  return { ...state, workspace }
 }
 
 function mixPoint2d(first: Point2, second: Point2, amount: number): Point2 {
@@ -59,26 +48,11 @@ function mixPoint2d(first: Point2, second: Point2, amount: number): Point2 {
   }
 }
 
-function mixPoint3d(first: Point3, second: Point3, amount: number): Point3 {
-  return {
-    x: lerp(first.x, second.x, amount),
-    y: lerp(first.y, second.y, amount),
-    z: lerp(first.z, second.z, amount),
-  }
-}
-
 function sampleCyclic2d(points: Point2[], amount: number): Point2 {
   const position = amount * points.length
   const index = Math.floor(position) % points.length
   const next = (index + 1) % points.length
   return mixPoint2d(points[index], points[next], position - Math.floor(position))
-}
-
-function sampleCyclic3d(points: Point3[], amount: number): Point3 {
-  const position = amount * points.length
-  const index = Math.floor(position) % points.length
-  const next = (index + 1) % points.length
-  return mixPoint3d(points[index], points[next], position - Math.floor(position))
 }
 
 function sample2d(state: PlateState, point: Point2): [number, number, number] {
@@ -108,22 +82,38 @@ export function samplePlaneOklch(
   ]
 }
 
-function sample3d(state: PlateState, point: Point3): [number, number, number] {
-  return samplePlaneOklch(state, point.x, point.y)
+function sampleSamplerPoint(state: PlateState, point: Vec3): [number, number, number] {
+  const vertical = clamp((point[2] + 1) / 2, 0, 1)
+  const lightness = lerp(state.lightness.min, state.lightness.max, vertical)
+  if (state.sampler.space === 'oklch') {
+    return [
+      lightness,
+      lerp(state.chroma.min, state.chroma.max, clamp(point[0], 0, 1)),
+      normalizeHue(lerp(state.hue.min, state.hue.max, (point[1] + 1) / 2)),
+    ]
+  }
+  const angle = Math.atan2(point[1], point[0])
+  return [
+    lightness,
+    lerp(state.chroma.min, state.chroma.max, clamp(Math.hypot(point[0], point[1]), 0, 1)),
+    normalizeHue(lerp(state.hue.min, state.hue.max, (angle + Math.PI) / (Math.PI * 2))),
+  ]
 }
 
 export function generatePalette(state: PlateState): PlateColor[] {
-  const raw = Array.from({ length: state.colorCount }, (_, index) => {
-    const amount = index / state.colorCount
-    const oklch =
-      state.workspace === '2d'
-        ? sample2d(state, sampleCyclic2d(state.handles2d, amount))
-        : sample3d(state, sampleCyclic3d(state.handles3d, amount))
-    return {
-      oklch,
-      hex: oklchToHex(...oklch),
-    }
-  })
+  const raw =
+    state.workspace === '2d'
+      ? Array.from({ length: state.colorCount }, (_, index) => {
+          const oklch = sample2d(state, sampleCyclic2d(state.handles2d, index / state.colorCount))
+          return { oklch, hex: oklchToHex(...oklch, 'css') }
+        })
+      : getSamplerSamplePoints(state.sampler).map((point) => {
+          const oklch = sampleSamplerPoint(state, point)
+          return {
+            oklch,
+            hex: oklchToHex(...oklch, state.sampler.gamutPolicy),
+          }
+        })
 
   const generated = assignRoles(raw)
   if (state.roles.length === generated.length) {
@@ -152,11 +142,29 @@ export function randomizePlate(state: PlateState): PlateState {
       x: jitter(point.x, 0.35),
       y: jitter(point.y, 0.35),
     })),
-    handles3d: state.handles3d.map((point) => ({
-      x: jitter(point.x, 0.3),
-      y: jitter(point.y, 0.3),
-      z: clamp(point.z + (Math.random() - 0.5) * 0.7, -0.9, 0.9),
-    })),
+    sampler:
+      state.workspace === '3d'
+        ? {
+            ...state.sampler,
+            transform: {
+              ...state.sampler.transform,
+              position: [
+                jitter(state.sampler.transform.position[0], 0.4),
+                jitter(state.sampler.transform.position[1], 0.4),
+                jitter(state.sampler.transform.position[2], 0.4),
+              ],
+              rotation: [
+                state.sampler.transform.rotation[0] + (Math.random() - 0.5) * 35,
+                state.sampler.transform.rotation[1] + (Math.random() - 0.5) * 35,
+                state.sampler.transform.rotation[2] + (Math.random() - 0.5) * 50,
+              ],
+            },
+            sampling: {
+              ...state.sampler.sampling,
+              phase: Math.random(),
+            },
+          }
+        : state.sampler,
     roles: [],
   }
 }
@@ -182,16 +190,13 @@ export const presets: PlateState[] = [
   createDefaultPlate({
     name: 'Tidal glass',
     workspace: '3d',
-    shape: 'symmetric-ellipse',
     hue: { min: 185, max: 285 },
     chroma: { min: 0.03, max: 0.2 },
     lightness: { min: 0.2, max: 0.88 },
-    handles3d: [
-      { x: 0.82, y: 0.05, z: 0.55 },
-      { x: -0.05, y: 0.7, z: -0.35 },
-      { x: -0.82, y: -0.05, z: 0.2 },
-      { x: 0.05, y: -0.7, z: -0.55 },
-    ],
+    sampler: createSamplerState('helix', {
+      params: { radius: 0.82, turns: 2.25, height: 2 },
+      transform: { position: [0, 0, 0], rotation: [0, 0, 15], scale: 1 },
+    }),
   }),
   createDefaultPlate({
     name: 'Orchid signal',
@@ -203,15 +208,12 @@ export const presets: PlateState[] = [
   createDefaultPlate({
     name: 'Moss circuit',
     workspace: '3d',
-    shape: 'symmetric-ellipse',
     hue: { min: 80, max: 175 },
     chroma: { min: 0.025, max: 0.18 },
     lightness: { min: 0.18, max: 0.78 },
-    handles3d: [
-      { x: 0.65, y: 0.1, z: -0.55 },
-      { x: -0.1, y: 0.72, z: 0.45 },
-      { x: -0.65, y: -0.1, z: 0.05 },
-      { x: 0.1, y: -0.72, z: -0.05 },
-    ],
+    sampler: createSamplerState('rose', {
+      params: { k: 5, radius: 1.3 },
+      transform: { position: [0, 0, 0], rotation: [0, 0, 0], scale: 1 },
+    }),
   }),
 ]

@@ -1,151 +1,62 @@
-import { colourCounts, createDefaultPlate } from './plate'
-import type {
-  ColourCount,
-  ColourRole,
-  NumericRange,
-  PlateState,
-  Point2,
-  Point3,
-} from './types'
+import { migratePlateState } from './core/migrate'
+import { createDefaultPlate } from './core/plate'
+import type { PlateState } from './core/types'
 
 const CURRENT_KEY = 'kromaweft.current.v1'
 const LIBRARY_KEY = 'kromaweft.library.v1'
+const SHARE_PREFIX = 'v2.'
 
-function encodeState(state: PlateState) {
-  const bytes = new TextEncoder().encode(JSON.stringify(state))
+function bytesToBase64Url(bytes: Uint8Array) {
   let binary = ''
-  bytes.forEach((byte) => {
-    binary += String.fromCharCode(byte)
-  })
-  return btoa(binary)
-    .replaceAll('+', '-')
-    .replaceAll('/', '_')
-    .replaceAll('=', '')
+  const chunkSize = 0x8000
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize))
+  }
+  return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')
 }
 
-function decodeState(value: string) {
+function base64UrlToBytes(value: string) {
   const normalized = value.replaceAll('-', '+').replaceAll('_', '/')
   const padded = normalized + '='.repeat((4 - (normalized.length % 4)) % 4)
   const binary = atob(padded)
-  const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0))
-  return JSON.parse(new TextDecoder().decode(bytes)) as unknown
+  return Uint8Array.from(binary, (character) => character.charCodeAt(0))
 }
 
-export function parsePlateState(value: unknown): PlateState | null {
-  if (!value || typeof value !== 'object') return null
-  const candidate = value as Partial<PlateState>
-  const isNumber = (input: unknown): input is number =>
-    typeof input === 'number' && Number.isFinite(input)
-  const isRange = (input: unknown): input is NumericRange => {
-    if (!input || typeof input !== 'object') return false
-    const range = input as NumericRange
-    return isNumber(range.min) && isNumber(range.max)
-  }
-  const isPoint2 = (input: unknown): input is Point2 => {
-    if (!input || typeof input !== 'object') return false
-    const point = input as Point2
-    return isNumber(point.x) && isNumber(point.y)
-  }
-  const isPoint3 = (input: unknown): input is Point3 => {
-    if (!input || typeof input !== 'object') return false
-    const point = input as Point3
-    return isPoint2(point) && isNumber(point.z)
-  }
+function encodeLegacyState(state: PlateState) {
+  return bytesToBase64Url(new TextEncoder().encode(JSON.stringify(state)))
+}
 
-  if (
-    candidate.version !== 1 ||
-    !Array.isArray(candidate.handles2d) ||
-    candidate.handles2d.length !== 4 ||
-    !candidate.handles2d.every(isPoint2) ||
-    !Array.isArray(candidate.handles3d) ||
-    candidate.handles3d.length !== 4 ||
-    !candidate.handles3d.every(isPoint3) ||
-    !isRange(candidate.hue) ||
-    !isRange(candidate.chroma) ||
-    !isRange(candidate.lightness)
-  ) {
+function decodeLegacyState(value: string) {
+  return JSON.parse(new TextDecoder().decode(base64UrlToBytes(value))) as unknown
+}
+
+export async function encodeShareState(state: PlateState) {
+  const json = JSON.stringify(state)
+  const stream = new Blob([json]).stream().pipeThrough(new CompressionStream('deflate'))
+  const compressed = new Uint8Array(await new Response(stream).arrayBuffer())
+  return `${SHARE_PREFIX}${bytesToBase64Url(compressed)}`
+}
+
+export async function decodeShareState(value: string): Promise<unknown> {
+  if (!value.startsWith(SHARE_PREFIX)) return decodeLegacyState(value)
+  const compressed = base64UrlToBytes(value.slice(SHARE_PREFIX.length))
+  const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('deflate'))
+  return JSON.parse(await new Response(stream).text()) as unknown
+}
+
+export function parseProjectFile(text: string): PlateState | null {
+  try {
+    return migratePlateState(JSON.parse(text))
+  } catch {
     return null
   }
-
-  const fallback = createDefaultPlate()
-  const workspace = candidate.workspace === '3d' ? '3d' : '2d'
-  const colorCount = colourCounts.includes(candidate.colorCount as ColourCount)
-    ? (candidate.colorCount as ColourCount)
-    : fallback.colorCount
-  const validRoles = new Set<ColourRole>([
-    'Primary',
-    'Secondary',
-    'Accent',
-    'Background',
-    'Text',
-    'Extra',
-  ])
-  const roles =
-    Array.isArray(candidate.roles) &&
-    candidate.roles.length === colorCount &&
-    candidate.roles.every((role) => validRoles.has(role))
-      ? candidate.roles
-      : []
-  const range = (input: NumericRange, min: number, max: number) => ({
-    min: Math.min(Math.max(input.min, min), max),
-    max: Math.min(Math.max(input.max, min), max),
-  })
-  const hue = range(candidate.hue, 0, 360)
-  const chroma = range(candidate.chroma, 0, 0.35)
-  const lightness = range(candidate.lightness, 0.08, 0.98)
-
-  return createDefaultPlate({
-    version: 1,
-    name:
-      typeof candidate.name === 'string'
-        ? candidate.name.slice(0, 80)
-        : fallback.name,
-    workspace,
-    shape: workspace === '2d' ? 'disc' : 'symmetric-ellipse',
-    mapping: 'lightness',
-    colorCount,
-    hue: {
-      min: Math.min(hue.min, hue.max),
-      max: Math.max(hue.min, hue.max),
-    },
-    chroma: {
-      min: Math.min(chroma.min, chroma.max),
-      max: Math.max(chroma.min, chroma.max),
-    },
-    lightness: {
-      min: Math.min(lightness.min, lightness.max),
-      max: Math.max(lightness.min, lightness.max),
-    },
-    symmetry:
-      typeof candidate.symmetry === 'boolean'
-        ? candidate.symmetry
-        : fallback.symmetry,
-    handles2d: candidate.handles2d.map((point) => ({
-      x: Math.max(-1, Math.min(1, point.x)),
-      y: Math.max(-1, Math.min(1, point.y)),
-    })),
-    handles3d: candidate.handles3d.map((point) => ({
-      x: Math.max(-1, Math.min(1, point.x)),
-      y: Math.max(-1, Math.min(1, point.y)),
-      z: Math.max(-1, Math.min(1, point.z)),
-    })),
-    background:
-      candidate.background === 'light' || candidate.background === 'transparent'
-        ? candidate.background
-        : 'dark',
-    showLegend:
-      typeof candidate.showLegend === 'boolean'
-        ? candidate.showLegend
-        : fallback.showLegend,
-    roles,
-  })
 }
 
-export function loadInitialPlate(): PlateState {
+export async function loadInitialPlate(): Promise<PlateState> {
   const shared = new URLSearchParams(window.location.search).get('plate')
   if (shared) {
     try {
-      const parsed = parsePlateState(decodeState(shared))
+      const parsed = migratePlateState(await decodeShareState(shared))
       if (parsed) return parsed
     } catch {
       // Malformed share links fall through to local state.
@@ -156,7 +67,7 @@ export function loadInitialPlate(): PlateState {
   try {
     const stored = window.localStorage.getItem(CURRENT_KEY)
     if (stored) {
-      const parsed = parsePlateState(JSON.parse(stored))
+      const parsed = migratePlateState(JSON.parse(stored))
       if (parsed) return parsed
     }
   } catch {
@@ -174,11 +85,11 @@ export function persistCurrentPlate(state: PlateState) {
   }
 }
 
-export function createShareUrl(state: PlateState) {
+export async function createShareUrl(state: PlateState) {
   const url = new URL(window.location.href)
   url.search = ''
   url.hash = ''
-  url.searchParams.set('plate', encodeState(state))
+  url.searchParams.set('plate', await encodeShareState(state))
   return url.toString()
 }
 
@@ -188,9 +99,7 @@ export function loadLibrary(): PlateState[] {
     if (!stored) return []
     const parsed = JSON.parse(stored) as unknown
     if (!Array.isArray(parsed)) return []
-    return parsed
-      .map(parsePlateState)
-      .filter((plate): plate is PlateState => plate !== null)
+    return parsed.map(migratePlateState).filter((plate): plate is PlateState => plate !== null)
   } catch {
     return []
   }
@@ -225,3 +134,5 @@ export function downloadBlob(blob: Blob, filename: string) {
   anchor.click()
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
+
+export { encodeLegacyState }

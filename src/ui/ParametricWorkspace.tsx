@@ -1,22 +1,44 @@
-import { useEffect, useRef, useState } from 'react'
 import { AlertTriangle, ArrowLeft, Box, Maximize } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import type { PlateColor, SamplerState, SamplerTransform } from '../core/types'
+import type { CameraPreset } from '../scene/cameraPresets'
 import {
   ParametricWorkspaceScene,
   type WorkspaceSceneEvent,
 } from '../scene/ParametricWorkspaceScene'
-import type { CameraPreset } from '../scene/cameraPresets'
 
 interface ParametricWorkspaceProps {
+  sampler: SamplerState
+  colors: PlateColor[]
   onFallbackTo2D: () => void
+  onTransformStart: () => void
+  onTransformChange: (transform: SamplerTransform) => void
+  onTransformEnd: (transform: SamplerTransform) => void
 }
 
 export function ParametricWorkspace({
+  sampler,
+  colors,
   onFallbackTo2D,
+  onTransformStart,
+  onTransformChange,
+  onTransformEnd,
 }: ParametricWorkspaceProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const sceneRef = useRef<ParametricWorkspaceScene | null>(null)
+  const callbacksRef = useRef({
+    onTransformStart,
+    onTransformChange,
+    onTransformEnd,
+  })
   const [activePreset, setActivePreset] = useState<CameraPreset | null>('iso')
   const [contextLost, setContextLost] = useState(false)
+
+  callbacksRef.current = {
+    onTransformStart,
+    onTransformChange,
+    onTransformEnd,
+  }
 
   useEffect(() => {
     const container = containerRef.current
@@ -35,6 +57,15 @@ export function ParametricWorkspace({
       if (event.type === 'context-lost') setContextLost(true)
       if (event.type === 'context-restored') setContextLost(false)
       if (event.type === 'camera-change') setActivePreset(event.preset)
+      if (event.type === 'transform-start') {
+        callbacksRef.current.onTransformStart()
+      }
+      if (event.type === 'transform-change') {
+        callbacksRef.current.onTransformChange(event.transform)
+      }
+      if (event.type === 'transform-end') {
+        callbacksRef.current.onTransformEnd(event.transform)
+      }
     })
 
     return () => {
@@ -44,6 +75,10 @@ export function ParametricWorkspace({
     }
   }, [])
 
+  useEffect(() => {
+    sceneRef.current?.setSampler(sampler, colors)
+  }, [sampler, colors])
+
   const choosePreset = (preset: CameraPreset) => {
     sceneRef.current?.setCameraPreset(preset)
   }
@@ -51,8 +86,9 @@ export function ParametricWorkspace({
   return (
     <div className="parametric-workspace">
       <div className="parametric-toolbar">
-        <span className="mode-badge">OKLab graph · M1 scaffold</span>
-        <div className="camera-presets" aria-label="Camera presets">
+        <span className="mode-badge">OKLab · {sampler.kind}</span>
+        <fieldset className="camera-presets">
+          <legend className="sr-only">Camera presets</legend>
           {(['iso', 'top', 'front'] as CameraPreset[]).map((preset) => (
             <button
               type="button"
@@ -74,14 +110,10 @@ export function ParametricWorkspace({
             <Maximize size={12} />
             Frame
           </button>
-        </div>
+        </fieldset>
       </div>
 
-      <div
-        className="parametric-scene"
-        ref={containerRef}
-        data-testid="parametric-scene"
-      />
+      <div className="parametric-scene" ref={containerRef} data-testid="parametric-scene" />
 
       {contextLost && (
         <div className="scene-fallback" role="alert">

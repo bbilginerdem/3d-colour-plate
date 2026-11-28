@@ -18,7 +18,9 @@ function createFrameHost() {
     flush() {
       const pending = [...callbacks.entries()]
       callbacks.clear()
-      pending.forEach(([, callback]) => callback(0))
+      pending.forEach(([, callback]) => {
+        callback(0)
+      })
     },
   }
 }

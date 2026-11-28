@@ -1,4 +1,3 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Box,
   Circle,
@@ -15,35 +14,38 @@ import {
   Upload,
   X,
 } from 'lucide-react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { AppPreview } from './components/AppPreview'
 import { DiscEditor } from './components/DiscEditor'
 import { PalettePanel } from './components/PalettePanel'
 import { PresetGallery } from './components/PresetGallery'
-import { pngBlob, svgBlob } from './exportPlate'
 import {
   colourCounts,
   createDefaultPlate,
   generatePalette,
   randomizePlate,
   withWorkspace,
-} from './plate'
-import {
-  createShareUrl,
-  downloadBlob,
-  loadInitialPlate,
-  loadLibrary,
-  parsePlateState,
-  persistCurrentPlate,
-  removeFromLibrary,
-  saveToLibrary,
-} from './storage'
+} from './core/plate'
 import type {
   ColourCount,
   ColourRole,
   NumericRange,
   PlateState,
+  SamplerTransform,
   WorkspaceMode,
-} from './types'
+} from './core/types'
+import { pngBlob, svgBlob } from './exportPlate'
+import {
+  createShareUrl,
+  downloadBlob,
+  loadInitialPlate,
+  loadLibrary,
+  parseProjectFile,
+  persistCurrentPlate,
+  removeFromLibrary,
+  saveToLibrary,
+} from './storage'
+import { SamplerControls } from './ui/SamplerControls'
 import { usePlateHistory } from './usePlateHistory'
 
 const ParametricWorkspace = lazy(() =>
@@ -62,15 +64,7 @@ interface RangeControlProps {
   onChange: (value: NumericRange) => void
 }
 
-function RangeControl({
-  label,
-  value,
-  min,
-  max,
-  step,
-  suffix = '',
-  onChange,
-}: RangeControlProps) {
+function RangeControl({ label, value, min, max, step, suffix = '', onChange }: RangeControlProps) {
   return (
     <div className="range-control">
       <div className="control-label">
@@ -126,10 +120,21 @@ function slugify(value: string) {
 }
 
 export default function App() {
-  const initial = useMemo(loadInitialPlate, [])
-  const { state, update, load, undo, redo, canUndo, canRedo } =
-    usePlateHistory(initial)
+  const initial = useMemo(() => createDefaultPlate(), [])
+  const {
+    state,
+    update,
+    replace,
+    load,
+    undo,
+    redo,
+    canUndo,
+    canRedo,
+    beginTransaction,
+    commitTransaction,
+  } = usePlateHistory(initial)
   const palette = useMemo(() => generatePalette(state), [state])
+  const [initialising, setInitialising] = useState(true)
   const [exporting, setExporting] = useState(false)
   const [exportSize, setExportSize] = useState(2400)
   const [toast, setToast] = useState('')
@@ -137,6 +142,8 @@ export default function App() {
   const [library, setLibrary] = useState<PlateState[]>([])
   const importRef = useRef<HTMLInputElement>(null)
   const toastTimer = useRef<number | undefined>(undefined)
+  const transformFrameRef = useRef<number | null>(null)
+  const pendingTransformRef = useRef<SamplerTransform | null>(null)
 
   const notify = (message: string) => {
     setToast(message)
@@ -145,15 +152,25 @@ export default function App() {
   }
 
   useEffect(() => {
-    persistCurrentPlate(state)
-  }, [state])
+    let active = true
+    void loadInitialPlate().then((plate) => {
+      if (!active) return
+      replace(plate)
+      setInitialising(false)
+    })
+    return () => {
+      active = false
+    }
+  }, [replace])
+
+  useEffect(() => {
+    if (!initialising) persistCurrentPlate(state)
+  }, [initialising, state])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null
-      if (
-        target?.matches('input, textarea, select, [contenteditable="true"]')
-      ) {
+      if (target?.matches('input, textarea, select, [contenteditable="true"]')) {
         return
       }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
@@ -169,12 +186,63 @@ export default function App() {
   useEffect(
     () => () => {
       window.clearTimeout(toastTimer.current)
+      if (transformFrameRef.current !== null) {
+        window.cancelAnimationFrame(transformFrameRef.current)
+      }
     },
     [],
   )
 
   const patch = (changes: Partial<PlateState>) => {
     update((current) => ({ ...current, ...changes }))
+  }
+
+  const changeColorCount = (count: ColourCount) => {
+    update((current) => ({
+      ...current,
+      colorCount: count,
+      roles: [],
+      sampler: {
+        ...current.sampler,
+        sampling: { ...current.sampler.sampling, count },
+      },
+    }))
+  }
+
+  const flushTransform = () => {
+    if (transformFrameRef.current !== null) {
+      window.cancelAnimationFrame(transformFrameRef.current)
+      transformFrameRef.current = null
+    }
+    const transform = pendingTransformRef.current
+    pendingTransformRef.current = null
+    if (!transform) return
+    update(
+      (current) => ({
+        ...current,
+        sampler: { ...current.sampler, transform },
+      }),
+      { history: false },
+    )
+  }
+
+  const queueTransform = (transform: SamplerTransform) => {
+    pendingTransformRef.current = transform
+    if (transformFrameRef.current !== null) return
+    transformFrameRef.current = window.requestAnimationFrame(() => {
+      transformFrameRef.current = null
+      flushTransform()
+    })
+  }
+
+  const handleTransformStart = () => {
+    beginTransaction()
+  }
+
+  const handleTransformEnd = (transform: SamplerTransform) => {
+    pendingTransformRef.current = transform
+    flushTransform()
+    commitTransaction()
   }
 
   const changeWorkspace = (workspace: WorkspaceMode) => {
@@ -205,7 +273,8 @@ export default function App() {
 
   const shareCurrent = async () => {
     try {
-      await navigator.clipboard.writeText(createShareUrl(state))
+      const url = await createShareUrl(state)
+      await navigator.clipboard.writeText(url)
       notify('Share link copied. The plate is encoded in the URL.')
     } catch {
       notify('Clipboard access was blocked by the browser.')
@@ -222,7 +291,7 @@ export default function App() {
 
   const importProject = async (file: File) => {
     try {
-      const parsed = parsePlateState(JSON.parse(await file.text()))
+      const parsed = parseProjectFile(await file.text())
       if (!parsed) throw new Error('Invalid project')
       load(parsed)
       notify('Project imported.')
@@ -253,6 +322,14 @@ export default function App() {
     }
   }
 
+  if (initialising) {
+    return (
+      <div className="app-loading" role="status">
+        Loading Kromaweft…
+      </div>
+    )
+  }
+
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -272,10 +349,24 @@ export default function App() {
           <span className="saved-state">Saved locally</span>
         </div>
         <div className="header-actions">
-          <button type="button" className="button ghost icon-only" onClick={undo} disabled={!canUndo} aria-label="Undo" title="Undo (Ctrl+Z)">
+          <button
+            type="button"
+            className="button ghost icon-only"
+            onClick={undo}
+            disabled={!canUndo}
+            aria-label="Undo"
+            title="Undo (Ctrl+Z)"
+          >
             <Undo2 size={15} />
           </button>
-          <button type="button" className="button ghost icon-only" onClick={redo} disabled={!canRedo} aria-label="Redo" title="Redo (Ctrl+Shift+Z)">
+          <button
+            type="button"
+            className="button ghost icon-only"
+            onClick={redo}
+            disabled={!canRedo}
+            aria-label="Redo"
+            title="Redo (Ctrl+Shift+Z)"
+          >
             <Redo2 size={15} />
           </button>
           <button type="button" className="button ghost" onClick={openLibrary}>
@@ -340,7 +431,7 @@ export default function App() {
                   type="button"
                   key={count}
                   className={state.colorCount === count ? 'active' : ''}
-                  onClick={() => patch({ colorCount: count as ColourCount, roles: [] })}
+                  onClick={() => changeColorCount(count)}
                 >
                   {count}
                 </button>
@@ -375,6 +466,10 @@ export default function App() {
               onChange={(lightness) => patch({ lightness })}
             />
           </div>
+
+          {state.workspace === '3d' && (
+            <SamplerControls sampler={state.sampler} onChange={(sampler) => patch({ sampler })} />
+          )}
 
           <div className="control-group inline-control">
             <div>
@@ -456,25 +551,23 @@ export default function App() {
             </div>
             <div className="stage-tools">
               <span className="mode-badge">
-                {state.workspace === '2d' ? 'OKLCH · Lightness' : 'OKLab · Scene scaffold'}
+                {state.workspace === '2d' ? 'OKLCH · Lightness' : `OKLab · ${state.sampler.kind}`}
               </span>
             </div>
           </div>
 
           <div className={`stage-canvas ${state.workspace === '3d' ? 'is-3d' : ''}`}>
             {state.workspace === '2d' ? (
-              <DiscEditor
-                state={state}
-                onHandlesChange={(handles2d) => patch({ handles2d })}
-              />
+              <DiscEditor state={state} onHandlesChange={(handles2d) => patch({ handles2d })} />
             ) : (
-              <Suspense
-                fallback={
-                  <div className="editor-loading">Loading 3D workspace…</div>
-                }
-              >
+              <Suspense fallback={<div className="editor-loading">Loading 3D workspace…</div>}>
                 <ParametricWorkspace
+                  sampler={state.sampler}
+                  colors={palette}
                   onFallbackTo2D={() => changeWorkspace('2d')}
+                  onTransformStart={handleTransformStart}
+                  onTransformChange={queueTransform}
+                  onTransformEnd={handleTransformEnd}
                 />
               </Suspense>
             )}
@@ -497,9 +590,7 @@ export default function App() {
               <h2>Live app preview</h2>
             </div>
             <AppPreview colors={palette} />
-            <p className="panel-caption">
-              The same palette applied to a sample product interface.
-            </p>
+            <p className="panel-caption">The same palette applied to a sample product interface.</p>
           </section>
 
           <section className="panel export-panel">
@@ -519,8 +610,8 @@ export default function App() {
               </select>
             </label>
             <div className="export-summary">
-              {palette.map((color, index) => (
-                <div key={`${color.hex}-${index}`}>
+              {palette.map((color) => (
+                <div key={color.id}>
                   <span className="summary-dot" style={{ background: color.hex }} />
                   <span>{color.role}</span>
                   <code>{color.hex.toUpperCase()}</code>
@@ -543,8 +634,8 @@ export default function App() {
               </button>
             </div>
             <p className="privacy-note">
-              Generated, saved, and exported in your browser. No plate data leaves
-              this device unless you share its URL.
+              Generated, saved, and exported in your browser. No plate data leaves this device
+              unless you share its URL.
             </p>
           </section>
         </aside>
@@ -577,16 +668,19 @@ export default function App() {
         }}
       />
 
-      {toast && <div className="toast" role="status">{toast}</div>}
+      {toast && (
+        <div className="toast" role="status">
+          {toast}
+        </div>
+      )}
 
       {libraryOpen && (
-        <div className="modal-backdrop" onClick={() => setLibraryOpen(false)}>
+        <div className="modal-backdrop">
           <section
             className="library-modal"
             role="dialog"
             aria-modal="true"
             aria-labelledby="library-title"
-            onClick={(event) => event.stopPropagation()}
           >
             <div className="modal-heading">
               <div>
@@ -598,7 +692,11 @@ export default function App() {
                   <Save size={14} />
                   Save current
                 </button>
-                <button type="button" className="button ghost" onClick={() => setLibraryOpen(false)}>
+                <button
+                  type="button"
+                  className="button ghost"
+                  onClick={() => setLibraryOpen(false)}
+                >
                   <X size={14} />
                   Close
                 </button>
@@ -620,12 +718,15 @@ export default function App() {
                         }}
                       >
                         <div className="library-swatches">
-                          {colors.map((color, index) => (
-                            <span key={`${color.hex}-${index}`} style={{ background: color.hex }} />
+                          {colors.map((color) => (
+                            <span key={color.id} style={{ background: color.hex }} />
                           ))}
                         </div>
                         <strong>{plate.name}</strong>
-                        <small>{plate.workspace === '2d' ? '2D disc' : '3D graph'} · {plate.colorCount} colours</small>
+                        <small>
+                          {plate.workspace === '2d' ? '2D disc' : '3D graph'} · {plate.colorCount}{' '}
+                          colours
+                        </small>
                       </button>
                       <button
                         type="button"

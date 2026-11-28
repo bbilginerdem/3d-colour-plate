@@ -1,11 +1,15 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
+import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js'
+import { oklchToRgb } from '../core/color'
+import { getSamplerBounds, getSamplerCurvePoints, getSamplerSamplePoints } from '../core/sampler'
+import type { PlateColor, SamplerState, SamplerTransform } from '../core/types'
 import {
+  type CameraPreset,
   defaultFrameBounds,
+  type FrameBounds,
   getCameraPreset,
   getFrameCameraPosition,
-  type CameraPreset,
-  type FrameBounds,
   type Vec3,
 } from './cameraPresets'
 import { RenderScheduler } from './RenderScheduler'
@@ -14,6 +18,9 @@ export type WorkspaceSceneEvent =
   | { type: 'context-lost' }
   | { type: 'context-restored' }
   | { type: 'camera-change'; preset: CameraPreset | null }
+  | { type: 'transform-start' }
+  | { type: 'transform-change'; transform: SamplerTransform }
+  | { type: 'transform-end'; transform: SamplerTransform }
 
 export type WorkspaceSceneListener = (event: WorkspaceSceneEvent) => void
 
@@ -21,10 +28,14 @@ export interface SceneDiagnostics {
   renderCount: number
   pending: boolean
   disposed: boolean
+  markerCount: number
+  samplerKind: SamplerState['kind'] | null
 }
 
 const AXIS_LENGTH = 3.2
 const GRID_SIZE = 6
+const MAX_MARKERS = 9
+const CURVE_SEGMENTS = 256
 
 export class ParametricWorkspaceScene {
   private readonly container: HTMLElement
@@ -32,14 +43,21 @@ export class ParametricWorkspaceScene {
   private readonly scene = new THREE.Scene()
   private readonly camera: THREE.PerspectiveCamera
   private readonly controls: OrbitControls
+  private readonly transformControls: TransformControls
   private readonly scheduler: RenderScheduler
   private readonly resizeObserver: ResizeObserver
   private readonly listeners = new Set<WorkspaceSceneListener>()
   private readonly selectionHelper: THREE.Box3Helper
+  private readonly samplerGroup = new THREE.Group()
+  private readonly curveLine: THREE.Line<THREE.BufferGeometry, THREE.LineBasicMaterial>
+  private readonly markers: THREE.InstancedMesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>
+  private readonly markerLabels: THREE.Sprite[] = []
+  private sampler: SamplerState | null = null
   private selection: FrameBounds | null = null
   private renderCount = 0
   private disposed = false
   private contextLost = false
+  private transformDragging = false
 
   constructor(container: HTMLElement, initialPreset: CameraPreset = 'iso') {
     this.container = container
@@ -74,32 +92,73 @@ export class ParametricWorkspaceScene {
     this.createAxes()
     this.createOrigin()
 
-    this.selectionHelper = new THREE.Box3Helper(
-      new THREE.Box3(),
-      new THREE.Color('#d7ff5f'),
-    )
+    this.selectionHelper = new THREE.Box3Helper(new THREE.Box3(), new THREE.Color('#d7ff5f'))
     this.selectionHelper.visible = false
     this.scene.add(this.selectionHelper)
+
+    this.scene.add(this.samplerGroup)
+    const curveGeometry = new THREE.BufferGeometry()
+    curveGeometry.setAttribute(
+      'position',
+      new THREE.BufferAttribute(new Float32Array((CURVE_SEGMENTS + 1) * 3), 3),
+    )
+    const curveMaterial = new THREE.LineBasicMaterial({
+      color: '#f7f4ee',
+      transparent: true,
+      opacity: 0.92,
+      depthTest: false,
+    })
+    this.curveLine = new THREE.Line(curveGeometry, curveMaterial)
+    this.curveLine.renderOrder = 4
+    this.curveLine.frustumCulled = false
+    this.samplerGroup.add(this.curveLine)
+
+    const markerGeometry = new THREE.SphereGeometry(0.065, 16, 16)
+    const markerMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff })
+    this.markers = new THREE.InstancedMesh(markerGeometry, markerMaterial, MAX_MARKERS)
+    this.markers.count = 0
+    this.markers.renderOrder = 5
+    this.markers.frustumCulled = false
+    this.samplerGroup.add(this.markers)
+
+    for (let index = 0; index < MAX_MARKERS; index += 1) {
+      const label = this.createTextSprite(
+        String(index + 1),
+        '#f7f4ee',
+        this.samplerGroup,
+        0.42,
+        0.16,
+      )
+      if (label) {
+        label.visible = false
+        this.markerLabels.push(label)
+      }
+    }
+
+    this.transformControls = new TransformControls(this.camera, this.renderer.domElement)
+    this.transformControls.setSize(0.72)
+    this.transformControls.attach(this.samplerGroup)
+    this.scene.add(this.transformControls.getHelper())
+    this.transformControls.addEventListener('dragging-changed', this.onTransformDragging)
+    this.transformControls.addEventListener('objectChange', this.onTransformObjectChange)
 
     this.scheduler = new RenderScheduler(this.renderFrame)
     this.resizeObserver = new ResizeObserver(this.resize)
     this.resizeObserver.observe(container)
-    this.renderer.domElement.addEventListener(
-      'webglcontextlost',
-      this.onContextLost,
-      false,
-    )
-    this.renderer.domElement.addEventListener(
-      'webglcontextrestored',
-      this.onContextRestored,
-      false,
-    )
+    this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLost, false)
+    this.renderer.domElement.addEventListener('webglcontextrestored', this.onContextRestored, false)
 
     this.resize()
     this.update()
   }
 
-  private createTextSprite(text: string, colour: string) {
+  private createTextSprite(
+    text: string,
+    colour: string,
+    parent: THREE.Object3D = this.scene,
+    width = 0.92,
+    height = 0.345,
+  ) {
     const canvas = document.createElement('canvas')
     canvas.width = 256
     canvas.height = 96
@@ -119,9 +178,9 @@ export class ParametricWorkspaceScene {
       depthTest: false,
     })
     const sprite = new THREE.Sprite(material)
-    sprite.scale.set(0.92, 0.345, 1)
-    sprite.renderOrder = 5
-    this.scene.add(sprite)
+    sprite.scale.set(width, height, 1)
+    sprite.renderOrder = 6
+    parent.add(sprite)
     return sprite
   }
 
@@ -236,6 +295,52 @@ export class ParametricWorkspaceScene {
     this.scene.add(ring)
   }
 
+  private getTransform(): SamplerTransform {
+    return {
+      position: [
+        this.samplerGroup.position.x,
+        this.samplerGroup.position.y,
+        this.samplerGroup.position.z,
+      ],
+      rotation: [
+        THREE.MathUtils.radToDeg(this.samplerGroup.rotation.x),
+        THREE.MathUtils.radToDeg(this.samplerGroup.rotation.y),
+        THREE.MathUtils.radToDeg(this.samplerGroup.rotation.z),
+      ],
+      scale: this.samplerGroup.scale.x,
+    }
+  }
+
+  private applyTransform(transform: SamplerTransform) {
+    this.samplerGroup.position.fromArray(transform.position)
+    this.samplerGroup.rotation.set(
+      THREE.MathUtils.degToRad(transform.rotation[0]),
+      THREE.MathUtils.degToRad(transform.rotation[1]),
+      THREE.MathUtils.degToRad(transform.rotation[2]),
+    )
+    this.samplerGroup.scale.setScalar(transform.scale)
+  }
+
+  private readonly onTransformDragging = (event: { value: unknown }) => {
+    const dragging = Boolean(event.value)
+    this.transformDragging = dragging
+    this.controls.enabled = !dragging
+    if (dragging) {
+      this.emit({ type: 'transform-start' })
+    } else {
+      this.emit({ type: 'transform-end', transform: this.getTransform() })
+    }
+    this.requestRender()
+  }
+
+  private readonly onTransformObjectChange = () => {
+    if (!this.sampler) return
+    const transform = this.getTransform()
+    this.sampler = { ...this.sampler, transform }
+    this.emit({ type: 'transform-change', transform })
+    this.requestRender()
+  }
+
   private readonly renderFrame = () => {
     if (this.disposed || this.contextLost) return false
     const controlsChanged = this.controls.update()
@@ -273,7 +378,9 @@ export class ParametricWorkspaceScene {
   }
 
   private emit(event: WorkspaceSceneEvent) {
-    this.listeners.forEach((listener) => listener(event))
+    this.listeners.forEach((listener) => {
+      listener(event)
+    })
   }
 
   subscribe(listener: WorkspaceSceneListener) {
@@ -282,6 +389,47 @@ export class ParametricWorkspaceScene {
   }
 
   update() {
+    this.requestRender()
+  }
+
+  setSampler(sampler: SamplerState, colors: PlateColor[]) {
+    if (this.disposed) return
+    this.sampler = sampler
+    const curvePoints = getSamplerCurvePoints(sampler, CURVE_SEGMENTS)
+    const positions = this.curveLine.geometry.attributes.position as THREE.BufferAttribute
+    curvePoints.forEach((point, index) => {
+      positions.setXYZ(index, point[0], point[1], point[2])
+    })
+    positions.needsUpdate = true
+    this.curveLine.geometry.setDrawRange(0, curvePoints.length)
+
+    const localSampler: SamplerState = {
+      ...sampler,
+      transform: { position: [0, 0, 0], rotation: [0, 0, 0], scale: 1 },
+    }
+    const samplePoints = getSamplerSamplePoints(localSampler)
+    const matrix = new THREE.Matrix4()
+    samplePoints.forEach((point, index) => {
+      matrix.makeTranslation(point[0], point[1], point[2])
+      this.markers.setMatrixAt(index, matrix)
+      const color = colors[index]
+      if (color) {
+        this.markers.setColorAt(index, new THREE.Color(...oklchToRgb(...color.oklch)))
+      }
+      const label = this.markerLabels[index]
+      if (label) {
+        label.position.set(point[0], point[1] + 0.14, point[2])
+        label.visible = true
+      }
+    })
+    this.markers.count = samplePoints.length
+    this.markers.instanceMatrix.needsUpdate = true
+    if (this.markers.instanceColor) this.markers.instanceColor.needsUpdate = true
+    this.markerLabels.forEach((label, index) => {
+      label.visible = index < samplePoints.length
+    })
+
+    if (!this.transformDragging) this.applyTransform(sampler.transform)
     this.requestRender()
   }
 
@@ -313,12 +461,16 @@ export class ParametricWorkspaceScene {
     this.requestRender()
   }
 
-  frameSelection(bounds: FrameBounds = this.selection ?? defaultFrameBounds) {
+  frameSelection(bounds?: FrameBounds) {
     if (this.disposed || this.contextLost) return
+    const frameBounds =
+      bounds ??
+      this.selection ??
+      (this.sampler ? getSamplerBounds(this.sampler) : defaultFrameBounds)
     const center: Vec3 = [
-      (bounds.min[0] + bounds.max[0]) / 2,
-      (bounds.min[1] + bounds.max[1]) / 2,
-      (bounds.min[2] + bounds.max[2]) / 2,
+      (frameBounds.min[0] + frameBounds.max[0]) / 2,
+      (frameBounds.min[1] + frameBounds.max[1]) / 2,
+      (frameBounds.min[2] + frameBounds.max[2]) / 2,
     ]
     const currentDirection: Vec3 = [
       this.camera.position.x - this.controls.target.x,
@@ -326,17 +478,10 @@ export class ParametricWorkspaceScene {
       this.camera.position.z - this.controls.target.z,
     ]
     const direction =
-      Math.hypot(...currentDirection) > 0.001
-        ? currentDirection
-        : getCameraPreset('iso')
+      Math.hypot(...currentDirection) > 0.001 ? currentDirection : getCameraPreset('iso')
     this.controls.target.fromArray(center)
     this.camera.position.fromArray(
-      getFrameCameraPosition(
-        bounds,
-        direction,
-        this.camera.fov,
-        this.camera.aspect,
-      ),
+      getFrameCameraPosition(frameBounds, direction, this.camera.fov, this.camera.aspect),
     )
     this.camera.lookAt(this.controls.target)
     this.controls.update()
@@ -349,6 +494,8 @@ export class ParametricWorkspaceScene {
       renderCount: this.renderCount,
       pending: this.scheduler.pending,
       disposed: this.disposed,
+      markerCount: this.markers.count,
+      samplerKind: this.sampler?.kind ?? null,
     }
   }
 
@@ -359,11 +506,9 @@ export class ParametricWorkspaceScene {
     this.resizeObserver.disconnect()
     this.controls.removeEventListener('change', this.requestRender)
     this.controls.dispose()
-    this.renderer.domElement.removeEventListener(
-      'webglcontextlost',
-      this.onContextLost,
-      false,
-    )
+    this.transformControls.detach()
+    this.transformControls.dispose()
+    this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLost, false)
     this.renderer.domElement.removeEventListener(
       'webglcontextrestored',
       this.onContextRestored,
@@ -388,9 +533,15 @@ export class ParametricWorkspaceScene {
         })
       })
     })
-    geometries.forEach((geometry) => geometry.dispose())
-    materials.forEach((material) => material.dispose())
-    textures.forEach((texture) => texture.dispose())
+    geometries.forEach((geometry) => {
+      geometry.dispose()
+    })
+    materials.forEach((material) => {
+      material.dispose()
+    })
+    textures.forEach((texture) => {
+      texture.dispose()
+    })
 
     this.listeners.clear()
     this.renderer.dispose()

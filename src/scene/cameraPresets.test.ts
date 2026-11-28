@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  defaultFrameBounds,
-  getCameraPreset,
-  getFrameCameraPosition,
-} from './cameraPresets'
+import { defaultFrameBounds, getCameraPreset, getFrameCameraPosition } from './cameraPresets'
 
 describe('camera presets', () => {
   it('provides distinct top, front, and iso positions', () => {
@@ -19,12 +15,7 @@ describe('camera presets', () => {
   })
 
   it('frames the default bounds along the requested direction', () => {
-    const position = getFrameCameraPosition(
-      defaultFrameBounds,
-      [4, 3, 5],
-      45,
-      16 / 9,
-    )
+    const position = getFrameCameraPosition(defaultFrameBounds, [4, 3, 5], 45, 16 / 9)
 
     expect(position.every(Number.isFinite)).toBe(true)
     expect(Math.hypot(...position)).toBeGreaterThan(5)
