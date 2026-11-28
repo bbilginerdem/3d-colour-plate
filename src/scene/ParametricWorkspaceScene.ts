@@ -26,6 +26,7 @@ export type WorkspaceSceneEvent =
   | { type: 'transform-start' }
   | { type: 'transform-change'; transform: SamplerTransform }
   | { type: 'transform-end'; transform: SamplerTransform }
+  | { type: 'marker-hover'; index: number | null; x: number; y: number }
 
 export type WorkspaceSceneListener = (event: WorkspaceSceneEvent) => void
 
@@ -37,12 +38,15 @@ export interface SceneDiagnostics {
   samplerKind: SamplerState['kind'] | null
   gamutSliceCount: number
   correctionVectorCount: number
+  pixelRatio: number
+  curveSegments: number
+  hidden: boolean
 }
 
 const AXIS_LENGTH = 3.2
 const GRID_SIZE = 6
 const MAX_MARKERS = 9
-const CURVE_SEGMENTS = 256
+const CURVE_SEGMENTS = 128
 
 export class ParametricWorkspaceScene {
   private readonly container: HTMLElement
@@ -62,6 +66,13 @@ export class ParametricWorkspaceScene {
     THREE.LineBasicMaterial
   >
   private readonly markerColor = new THREE.Color()
+  private readonly instanceMatrix = new THREE.Matrix4()
+  private readonly raycaster = new THREE.Raycaster()
+  private readonly pointer = new THREE.Vector2()
+  private readonly projectedMarker = new THREE.Vector3()
+  private hoveredMarker: number | null = null
+  private orbiting = false
+  private hidden = false
   private gamutSlices: GamutSlicePlane[] | null = null
   private gamutSliceCount = 0
   private correctionVectorCount = 0
@@ -103,6 +114,8 @@ export class ParametricWorkspaceScene {
     this.controls.maxDistance = 14
     this.controls.target.set(0, 0, 0)
     this.controls.addEventListener('change', this.requestRender)
+    this.controls.addEventListener('start', this.onOrbitStart)
+    this.controls.addEventListener('end', this.onOrbitEnd)
 
     this.createGrid()
     this.createAxes()
@@ -181,6 +194,10 @@ export class ParametricWorkspaceScene {
     this.resizeObserver.observe(container)
     this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLost, false)
     this.renderer.domElement.addEventListener('webglcontextrestored', this.onContextRestored, false)
+    this.renderer.domElement.addEventListener('pointermove', this.onPointerMove, false)
+    this.renderer.domElement.addEventListener('pointerleave', this.onPointerLeave, false)
+    document.addEventListener('visibilitychange', this.onVisibilityChange, false)
+    this.hidden = document.hidden
 
     this.resize()
     this.update()
@@ -360,6 +377,7 @@ export class ParametricWorkspaceScene {
     this.transformDragging = dragging
     this.controls.enabled = !dragging
     if (dragging) {
+      this.clearMarkerHover()
       this.emit({ type: 'transform-start' })
     } else {
       this.emit({ type: 'transform-end', transform: this.getTransform() })
@@ -375,8 +393,66 @@ export class ParametricWorkspaceScene {
     this.requestRender()
   }
 
+  private readonly onOrbitStart = () => {
+    this.orbiting = true
+    this.clearMarkerHover()
+  }
+
+  private readonly onOrbitEnd = () => {
+    this.orbiting = false
+  }
+
+  private clearMarkerHover() {
+    if (this.hoveredMarker === null) return
+    this.hoveredMarker = null
+    this.renderer.domElement.style.cursor = 'move'
+    this.emit({ type: 'marker-hover', index: null, x: 0, y: 0 })
+  }
+
+  private emitMarkerHover(index: number) {
+    this.markers.getMatrixAt(index, this.instanceMatrix)
+    this.projectedMarker.setFromMatrixPosition(this.instanceMatrix)
+    this.samplerGroup.localToWorld(this.projectedMarker)
+    this.projectedMarker.project(this.camera)
+    const x = (this.projectedMarker.x * 0.5 + 0.5) * this.container.clientWidth
+    const y =
+      (-this.projectedMarker.y * 0.5 + 0.5) * this.container.clientHeight + this.container.offsetTop
+    this.hoveredMarker = index
+    this.renderer.domElement.style.cursor = 'pointer'
+    this.emit({ type: 'marker-hover', index, x, y })
+  }
+
+  private readonly onPointerMove = (event: PointerEvent) => {
+    if (this.transformDragging || this.orbiting || this.contextLost) return
+    const bounds = this.renderer.domElement.getBoundingClientRect()
+    this.pointer.x = ((event.clientX - bounds.left) / bounds.width) * 2 - 1
+    this.pointer.y = -((event.clientY - bounds.top) / bounds.height) * 2 + 1
+    this.raycaster.setFromCamera(this.pointer, this.camera)
+    const hit = this.raycaster.intersectObject(this.markers)[0]
+    const index = hit?.instanceId
+    if (typeof index !== 'number') {
+      this.clearMarkerHover()
+      return
+    }
+    if (index !== this.hoveredMarker) this.emitMarkerHover(index)
+  }
+
+  private readonly onPointerLeave = () => {
+    this.clearMarkerHover()
+  }
+
+  private readonly onVisibilityChange = () => {
+    this.hidden = document.hidden
+    if (this.hidden) {
+      this.scheduler.cancel()
+      this.clearMarkerHover()
+    } else {
+      this.requestRender()
+    }
+  }
+
   private readonly renderFrame = () => {
-    if (this.disposed || this.contextLost) return false
+    if (this.disposed || this.contextLost || this.hidden) return false
     const controlsChanged = this.controls.update()
     this.renderer.render(this.scene, this.camera)
     this.renderCount += 1
@@ -384,7 +460,7 @@ export class ParametricWorkspaceScene {
   }
 
   private readonly requestRender = () => {
-    if (!this.disposed && !this.contextLost) this.scheduler.request()
+    if (!this.disposed && !this.contextLost && !this.hidden) this.scheduler.request()
   }
 
   private readonly resize = () => {
@@ -502,10 +578,9 @@ export class ParametricWorkspaceScene {
       transform: { position: [0, 0, 0], rotation: [0, 0, 0], scale: 1 },
     }
     const samplePoints = getSamplerSamplePoints(localSampler)
-    const matrix = new THREE.Matrix4()
     samplePoints.forEach((point, index) => {
-      matrix.makeTranslation(point[0], point[1], point[2])
-      this.markers.setMatrixAt(index, matrix)
+      this.instanceMatrix.makeTranslation(point[0], point[1], point[2])
+      this.markers.setMatrixAt(index, this.instanceMatrix)
       const color = colors[index]
       if (color) {
         this.markerColor.set(color.hex)
@@ -528,6 +603,10 @@ export class ParametricWorkspaceScene {
     this.updateCorrectionVectors(correctionVectors)
 
     if (!this.transformDragging) this.applyTransform(sampler.transform)
+    if (this.hoveredMarker !== null) {
+      if (this.hoveredMarker < this.markers.count) this.emitMarkerHover(this.hoveredMarker)
+      else this.clearMarkerHover()
+    }
     this.requestRender()
   }
 
@@ -596,6 +675,9 @@ export class ParametricWorkspaceScene {
       samplerKind: this.sampler?.kind ?? null,
       gamutSliceCount: this.gamutSliceCount,
       correctionVectorCount: this.correctionVectorCount,
+      pixelRatio: this.renderer.getPixelRatio(),
+      curveSegments: CURVE_SEGMENTS,
+      hidden: this.hidden,
     }
   }
 
@@ -605,6 +687,8 @@ export class ParametricWorkspaceScene {
     this.scheduler.dispose()
     this.resizeObserver.disconnect()
     this.controls.removeEventListener('change', this.requestRender)
+    this.controls.removeEventListener('start', this.onOrbitStart)
+    this.controls.removeEventListener('end', this.onOrbitEnd)
     this.controls.dispose()
     this.transformControls.detach()
     this.transformControls.dispose()
@@ -614,6 +698,9 @@ export class ParametricWorkspaceScene {
       this.onContextRestored,
       false,
     )
+    this.renderer.domElement.removeEventListener('pointermove', this.onPointerMove, false)
+    this.renderer.domElement.removeEventListener('pointerleave', this.onPointerLeave, false)
+    document.removeEventListener('visibilitychange', this.onVisibilityChange, false)
 
     const geometries = new Set<THREE.BufferGeometry>()
     const materials = new Set<THREE.Material>()

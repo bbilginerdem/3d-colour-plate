@@ -1,5 +1,6 @@
-import { AlertTriangle, ArrowLeft, Box, Maximize } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Box, Maximize, Pause, Play } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { motionSpeeds } from '../core/motion'
 import type {
   CorrectionVector,
   GamutSlicePlane,
@@ -18,10 +19,25 @@ interface ParametricWorkspaceProps {
   colors: PlateColor[]
   gamutSlices: GamutSlicePlane[]
   correctionVectors: CorrectionVector[]
+  phase: number
+  playing: boolean
+  speed: number
+  reducedMotion: boolean
   onFallbackTo2D: () => void
   onTransformStart: () => void
   onTransformChange: (transform: SamplerTransform) => void
   onTransformEnd: (transform: SamplerTransform) => void
+  onPlayingChange: (playing: boolean) => void
+  onSpeedChange: (speed: number) => void
+  onScrubStart: () => void
+  onPhaseChange: (phase: number, transient: boolean) => void
+  onScrubEnd: () => void
+}
+
+interface MarkerHover {
+  index: number
+  x: number
+  y: number
 }
 
 export function ParametricWorkspace({
@@ -29,13 +45,23 @@ export function ParametricWorkspace({
   colors,
   gamutSlices,
   correctionVectors,
+  phase,
+  playing,
+  speed,
+  reducedMotion,
   onFallbackTo2D,
   onTransformStart,
   onTransformChange,
   onTransformEnd,
+  onPlayingChange,
+  onSpeedChange,
+  onScrubStart,
+  onPhaseChange,
+  onScrubEnd,
 }: ParametricWorkspaceProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const sceneRef = useRef<ParametricWorkspaceScene | null>(null)
+  const scrubbingRef = useRef(false)
   const callbacksRef = useRef({
     onTransformStart,
     onTransformChange,
@@ -43,6 +69,7 @@ export function ParametricWorkspace({
   })
   const [activePreset, setActivePreset] = useState<CameraPreset | null>('iso')
   const [contextLost, setContextLost] = useState(false)
+  const [hover, setHover] = useState<MarkerHover | null>(null)
 
   callbacksRef.current = {
     onTransformStart,
@@ -67,6 +94,9 @@ export function ParametricWorkspace({
       if (event.type === 'context-lost') setContextLost(true)
       if (event.type === 'context-restored') setContextLost(false)
       if (event.type === 'camera-change') setActivePreset(event.preset)
+      if (event.type === 'marker-hover') {
+        setHover(event.index === null ? null : { index: event.index, x: event.x, y: event.y })
+      }
       if (event.type === 'transform-start') {
         callbacksRef.current.onTransformStart()
       }
@@ -92,6 +122,16 @@ export function ParametricWorkspace({
   const choosePreset = (preset: CameraPreset) => {
     sceneRef.current?.setCameraPreset(preset)
   }
+
+  const hoveredColor = hover ? colors[hover.index] : undefined
+  const tooltipWidth = 150
+  const tooltipX = hover
+    ? Math.max(
+        8,
+        Math.min(hover.x, (containerRef.current?.clientWidth ?? tooltipWidth) - tooltipWidth),
+      )
+    : 0
+  const tooltipY = hover ? Math.max(8, hover.y - 78) : 0
 
   return (
     <div className="parametric-workspace">
@@ -123,7 +163,79 @@ export function ParametricWorkspace({
         </fieldset>
       </div>
 
+      <div className="motion-controls">
+        <button
+          type="button"
+          className={`button small ${playing ? 'primary' : 'secondary'}`}
+          onClick={() => onPlayingChange(!playing)}
+          disabled={contextLost || reducedMotion}
+          title={
+            reducedMotion
+              ? 'Autoplay is disabled by your reduced-motion preference.'
+              : 'Play or pause sampler motion.'
+          }
+        >
+          {playing ? <Pause size={12} /> : <Play size={12} />}
+          {playing ? 'Pause' : 'Play'}
+        </button>
+        <label className="motion-scrub">
+          <span className="sr-only">Motion phase</span>
+          <input
+            aria-label="Motion phase"
+            type="range"
+            min={0}
+            max={1}
+            step={0.001}
+            value={phase}
+            onPointerDown={(event) => {
+              scrubbingRef.current = true
+              onScrubStart()
+              event.currentTarget.setPointerCapture(event.pointerId)
+            }}
+            onChange={(event) => onPhaseChange(Number(event.target.value), scrubbingRef.current)}
+            onPointerUp={(event) => {
+              if (!scrubbingRef.current) return
+              scrubbingRef.current = false
+              onScrubEnd()
+              event.currentTarget.releasePointerCapture(event.pointerId)
+            }}
+            onPointerCancel={() => {
+              if (!scrubbingRef.current) return
+              scrubbingRef.current = false
+              onScrubEnd()
+            }}
+          />
+        </label>
+        <output className="motion-phase">{phase.toFixed(2)}</output>
+        <label className="motion-speed">
+          <span className="sr-only">Motion speed</span>
+          <select
+            aria-label="Motion speed"
+            value={speed}
+            onChange={(event) => onSpeedChange(Number(event.target.value))}
+          >
+            {motionSpeeds.map((value) => (
+              <option key={value} value={value}>
+                {value}×
+              </option>
+            ))}
+          </select>
+        </label>
+        {reducedMotion && <span className="reduced-motion-note">Reduced motion</span>}
+      </div>
+
       <div className="parametric-scene" ref={containerRef} data-testid="parametric-scene" />
+
+      {hover && hoveredColor && (
+        <div className="marker-tooltip" role="tooltip" style={{ left: tooltipX, top: tooltipY }}>
+          <strong>{hoveredColor.role}</strong>
+          <code>{hoveredColor.hex.toUpperCase()}</code>
+          <small>
+            oklch({hoveredColor.oklch[0].toFixed(2)} {hoveredColor.oklch[1].toFixed(2)}{' '}
+            {hoveredColor.oklch[2].toFixed(0)})
+          </small>
+        </div>
+      )}
 
       {contextLost && (
         <div className="scene-fallback" role="alert">

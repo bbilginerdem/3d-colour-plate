@@ -20,6 +20,7 @@ import { DiscEditor } from './components/DiscEditor'
 import { PalettePanel } from './components/PalettePanel'
 import { PresetGallery } from './components/PresetGallery'
 import { generateCorrectionVectors, generateGamutSlices } from './core/gamut'
+import { advancePhase } from './core/motion'
 import {
   colourCounts,
   createDefaultPlate,
@@ -48,6 +49,7 @@ import {
   saveToLibrary,
 } from './storage'
 import { SamplerControls } from './ui/SamplerControls'
+import { usePrefersReducedMotion } from './ui/usePrefersReducedMotion'
 import { usePlateHistory } from './usePlateHistory'
 
 const ParametricWorkspace = lazy(() =>
@@ -147,7 +149,7 @@ export default function App() {
         params: state.sampler.params,
       }),
     })
-    return generateGamutSlices(fieldState)
+    return generateGamutSlices(fieldState, 12)
   }, [
     state.sampler.kind,
     state.sampler.space,
@@ -166,6 +168,11 @@ export default function App() {
   const [toast, setToast] = useState('')
   const [libraryOpen, setLibraryOpen] = useState(false)
   const [library, setLibrary] = useState<PlateState[]>([])
+  const [motionPlaying, setMotionPlaying] = useState(false)
+  const [motionSpeed, setMotionSpeed] = useState<number>(1)
+  const reducedMotion = usePrefersReducedMotion()
+  const stateRef = useRef(state)
+  stateRef.current = state
   const importRef = useRef<HTMLInputElement>(null)
   const toastTimer = useRef<number | undefined>(undefined)
   const transformFrameRef = useRef<number | null>(null)
@@ -192,6 +199,56 @@ export default function App() {
   useEffect(() => {
     if (!initialising) persistCurrentPlate(state)
   }, [initialising, state])
+
+  useEffect(() => {
+    if (reducedMotion) setMotionPlaying(false)
+  }, [reducedMotion])
+
+  useEffect(() => {
+    if (!motionPlaying || reducedMotion) return
+    if (document.hidden) {
+      setMotionPlaying(false)
+      return
+    }
+    let frame = 0
+    let previous = performance.now()
+    let lastCommit = previous
+    let accumulated = 0
+    const tick = (now: number) => {
+      const delta = Math.min(0.1, (now - previous) / 1000)
+      previous = now
+      accumulated += delta
+      if (now - lastCommit >= 1000 / 30) {
+        const phase = advancePhase(
+          stateRef.current.sampler.sampling.phase,
+          accumulated,
+          motionSpeed,
+        )
+        accumulated = 0
+        lastCommit = now
+        update(
+          (current) => ({
+            ...current,
+            sampler: {
+              ...current.sampler,
+              sampling: { ...current.sampler.sampling, phase },
+            },
+          }),
+          { history: false },
+        )
+      }
+      frame = window.requestAnimationFrame(tick)
+    }
+    const onVisibilityChange = () => {
+      if (document.hidden) setMotionPlaying(false)
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    frame = window.requestAnimationFrame(tick)
+    return () => {
+      window.cancelAnimationFrame(frame)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+    }
+  }, [motionPlaying, motionSpeed, reducedMotion, update])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -272,7 +329,29 @@ export default function App() {
   }
 
   const changeWorkspace = (workspace: WorkspaceMode) => {
+    setMotionPlaying(false)
     update((current) => withWorkspace(current, workspace))
+  }
+
+  const changePhase = (phase: number, transient: boolean) => {
+    update(
+      (current) => ({
+        ...current,
+        sampler: {
+          ...current.sampler,
+          sampling: { ...current.sampler.sampling, phase },
+        },
+      }),
+      { history: !transient },
+    )
+  }
+
+  const handleScrubStart = () => {
+    beginTransaction()
+  }
+
+  const handleScrubEnd = () => {
+    commitTransaction()
   }
 
   const changeRoles = (index: number, role: ColourRole) => {
@@ -592,6 +671,15 @@ export default function App() {
                   colors={palette}
                   gamutSlices={gamutSlices}
                   correctionVectors={correctionVectors}
+                  phase={state.sampler.sampling.phase}
+                  playing={motionPlaying}
+                  speed={motionSpeed}
+                  reducedMotion={reducedMotion}
+                  onPlayingChange={setMotionPlaying}
+                  onSpeedChange={setMotionSpeed}
+                  onScrubStart={handleScrubStart}
+                  onPhaseChange={changePhase}
+                  onScrubEnd={handleScrubEnd}
                   onFallbackTo2D={() => changeWorkspace('2d')}
                   onTransformStart={handleTransformStart}
                   onTransformChange={queueTransform}

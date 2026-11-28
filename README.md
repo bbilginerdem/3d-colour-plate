@@ -45,6 +45,15 @@ Kromaweft is a local-first colour-plate studio. It turns a colour field into a r
 - Shows inline validation errors and preserves the last valid curve while editing.
 - Includes preset-formula approximations for every shape in the sampler library.
 
+### Feel and performance
+
+- Motion scrubber with play/pause and 0.25×–2× speed controls.
+- Hover tooltips show marker role, HEX, and OKLCH values.
+- Reduced-motion preferences disable autoplay while preserving manual scrubbing.
+- Render tessellation is reduced without changing the 512-segment sampling lookup.
+- Device pixel ratio remains capped at 2.
+- Scene rendering is on-demand and explicitly pauses while the tab is hidden.
+
 ### Palette and preview
 
 - Generates 3, 5, 7, or 9 colours.
@@ -233,6 +242,7 @@ Clear the two `kromaweft.*` keys in browser DevTools → Application → Local S
 - `core/sampler.ts` generates deterministic parametric curves and uses a 512-segment arc-length lookup.
 - `core/gamut.ts` classifies raw colours, builds centroid slice planes, and calculates raw-to-mapped correction vectors.
 - `core/formula.ts` parses and evaluates whitelisted formula ASTs with node and numeric-domain limits.
+- `core/motion.ts` provides deterministic phase advancement and speed normalization.
 - `core/color.ts` converts OKLCH to sRGB, maps out-of-gamut colours, and suggests roles.
 - The 2D editor combines a Canvas colour field with an SVG interaction overlay.
 - `scene/ParametricWorkspaceScene.ts` owns every Three.js object and exposes subscribe/update methods to React.

@@ -516,7 +516,7 @@ input[type="range"] {
 .parametric-workspace {
   position: relative;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
   width: 100%;
   height: 490px;
   overflow: hidden;
@@ -543,6 +543,80 @@ input[type="range"] {
   margin: 0;
   padding: 0;
   border: 0;
+}
+
+.motion-controls {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line-soft);
+  background: rgba(14, 14, 17, 0.94);
+}
+
+.motion-scrub {
+  display: flex;
+  flex: 1;
+  min-width: 80px;
+  align-items: center;
+}
+
+.motion-scrub input {
+  width: 100%;
+}
+
+.motion-phase {
+  min-width: 30px;
+  color: var(--muted);
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 9px;
+  text-align: right;
+}
+
+.motion-speed select {
+  min-height: 30px;
+  padding: 5px 7px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #0f0f12;
+  color: var(--text);
+  font-size: 9px;
+}
+
+.reduced-motion-note {
+  color: var(--faint);
+  font-size: 8px;
+  white-space: nowrap;
+}
+
+.marker-tooltip {
+  position: absolute;
+  z-index: 6;
+  display: grid;
+  width: 150px;
+  gap: 3px;
+  padding: 8px 10px;
+  border: 1px solid #3b3b43;
+  border-radius: 8px;
+  background: rgba(20, 20, 24, 0.96);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+
+.marker-tooltip strong {
+  font-size: 9px;
+}
+
+.marker-tooltip code {
+  font-size: 10px;
+}
+
+.marker-tooltip small {
+  color: var(--muted);
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 8px;
 }
 
 .sr-only {
