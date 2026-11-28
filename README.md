@@ -31,7 +31,19 @@ Kromaweft is a local-first colour-plate studio. It turns a colour field into a r
 - Provides a transform gizmo plus numeric position, rotation, and scale inputs.
 - Coalesces each gizmo drag into one undo/redo entry.
 - Supports OKLab and OKLCH coordinate modes.
+- Shows three orthogonal gamut slice planes through the sampler centroid.
+- Draws correction vectors from raw out-of-gamut samples to their mapped colours.
+- Supports CSS and clip gamut-mapping policies.
+- Flags corrected colours with swatch badges and export annotations.
 - Dragging empty space orbits the camera; Top, Front, Iso, and Frame controls are available.
+
+### Custom formulas
+
+- Adds a Custom Formula sampler with live X/Y/Z expression editing.
+- Supports `t`, `pi`, `tau`, and `sin`, `cos`, `abs`, `sqrt`, `pow`, `min`, `max`, `clamp`, and `mix`.
+- Parses to a whitelisted AST with a 200-node combined limit; no `eval` or `Function` is used.
+- Shows inline validation errors and preserves the last valid curve while editing.
+- Includes preset-formula approximations for every shape in the sampler library.
 
 ### Palette and preview
 
@@ -219,6 +231,8 @@ Clear the two `kromaweft.*` keys in browser DevTools → Application → Local S
 - `PlateState` schema version 2 is the single source of truth for geometry, ranges, palette count, roles, background, and legend settings.
 - `core/plate.ts` samples the active colour field and produces the palette.
 - `core/sampler.ts` generates deterministic parametric curves and uses a 512-segment arc-length lookup.
+- `core/gamut.ts` classifies raw colours, builds centroid slice planes, and calculates raw-to-mapped correction vectors.
+- `core/formula.ts` parses and evaluates whitelisted formula ASTs with node and numeric-domain limits.
 - `core/color.ts` converts OKLCH to sRGB, maps out-of-gamut colours, and suggests roles.
 - The 2D editor combines a Canvas colour field with an SVG interaction overlay.
 - `scene/ParametricWorkspaceScene.ts` owns every Three.js object and exposes subscribe/update methods to React.
@@ -276,6 +290,5 @@ The current build does not include:
 - Arbitrary 3D model import
 - Multi-shape layered compositions
 - Freeform anchor deformation
-- User-authored mathematical formula editing
 
 These are deferred so the core geometry-driven colour workflow can be validated first.

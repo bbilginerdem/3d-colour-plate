@@ -19,6 +19,7 @@ export type SamplerKind =
 export type SamplerSpace = 'oklab' | 'oklch'
 export type SamplingDistribution = 'arc-length' | 'uniform-t'
 export type GamutPolicy = 'css' | 'clip'
+export type OklchTuple = [number, number, number]
 
 export interface Point2 {
   x: number
@@ -70,6 +71,25 @@ export interface PlateState {
 export interface PlateColor {
   id: string
   hex: string
-  oklch: [number, number, number]
+  oklch: OklchTuple
+  rawOklch: OklchTuple
+  mappedOklch: OklchTuple
+  corrected: boolean
+  correction: OklchTuple
   role: ColourRole
+}
+
+export interface GamutSlicePlane {
+  id: 'xy' | 'xz' | 'yz'
+  center: Vec3
+  positions: Vec3[]
+  colors: [number, number, number][]
+  inGamut: boolean[]
+  indices: number[]
+}
+
+export interface CorrectionVector {
+  id: string
+  from: Vec3
+  to: Vec3
 }

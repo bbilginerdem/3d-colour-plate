@@ -1,9 +1,13 @@
 import Color from 'colorjs.io'
-import type { ColourRole, GamutPolicy, PlateColor } from './types'
+import type { ColourRole, GamutPolicy, OklchTuple, PlateColor, Vec3 } from './types'
 
-export interface RawColor {
+export interface MappedColor {
+  rawOklch: OklchTuple
+  mappedOklch: OklchTuple
   hex: string
-  oklch: [number, number, number]
+  rgb: [number, number, number]
+  corrected: boolean
+  correction: OklchTuple
 }
 
 export const clamp = (value: number, min: number, max: number) =>
@@ -13,18 +17,67 @@ export const lerp = (start: number, end: number, amount: number) => start + (end
 
 export const normalizeHue = (hue: number) => ((hue % 360) + 360) % 360
 
+function normalizeOklch(oklch: OklchTuple): OklchTuple {
+  return [clamp(oklch[0], 0, 1), Math.max(0, oklch[1]), normalizeHue(oklch[2])]
+}
+
+function rgbTuple(color: Color): [number, number, number] {
+  const coords = color.to('srgb').coords
+  return [clamp(coords[0] ?? 0, 0, 1), clamp(coords[1] ?? 0, 0, 1), clamp(coords[2] ?? 0, 0, 1)]
+}
+
+function hexTuple(rgb: [number, number, number]) {
+  const channel = (value: number) =>
+    Math.round(value * 255)
+      .toString(16)
+      .padStart(2, '0')
+  return `#${channel(rgb[0])}${channel(rgb[1])}${channel(rgb[2])}`
+}
+
+export function isOklchInSrgbGamut(oklch: OklchTuple) {
+  return new Color('oklch', normalizeOklch(oklch)).inGamut('srgb')
+}
+
+function getMappedSource(rawOklch: OklchTuple, gamutPolicy: GamutPolicy) {
+  const source = new Color('oklch', rawOklch)
+  const corrected = !source.inGamut('srgb')
+  const mapped = corrected
+    ? new Color('oklch', rawOklch).toGamut({ space: 'srgb', method: gamutPolicy })
+    : new Color('oklch', rawOklch)
+  return { mapped, corrected }
+}
+
+export function mapOklchColor(oklch: OklchTuple, gamutPolicy: GamutPolicy = 'css'): MappedColor {
+  const rawOklch = normalizeOklch(oklch)
+  const { mapped, corrected } = getMappedSource(rawOklch, gamutPolicy)
+  const rgb = rgbTuple(mapped)
+  const mappedCoords = mapped.to('oklch').coords
+  const mappedOklch: OklchTuple = [
+    clamp(mappedCoords[0] ?? rawOklch[0], 0, 1),
+    Math.max(0, mappedCoords[1] ?? rawOklch[1]),
+    normalizeHue(mappedCoords[2] ?? rawOklch[2]),
+  ]
+  let hueCorrection = mappedOklch[2] - rawOklch[2]
+  if (hueCorrection > 180) hueCorrection -= 360
+  if (hueCorrection < -180) hueCorrection += 360
+
+  return {
+    rawOklch,
+    mappedOklch,
+    hex: hexTuple(rgb),
+    rgb,
+    corrected,
+    correction: [mappedOklch[0] - rawOklch[0], mappedOklch[1] - rawOklch[1], hueCorrection],
+  }
+}
+
 export function oklchToRgb(
   lightness: number,
   chroma: number,
   hue: number,
   gamutPolicy: GamutPolicy = 'css',
 ): [number, number, number] {
-  const color = new Color('oklch', [clamp(lightness, 0, 1), Math.max(0, chroma), normalizeHue(hue)])
-  const mapped = color.inGamut('srgb')
-    ? color
-    : color.toGamut({ space: 'srgb', method: gamutPolicy })
-  const coords = mapped.to('srgb').coords
-  return [clamp(coords[0] ?? 0, 0, 1), clamp(coords[1] ?? 0, 0, 1), clamp(coords[2] ?? 0, 0, 1)]
+  return rgbTuple(getMappedSource(normalizeOklch([lightness, chroma, hue]), gamutPolicy).mapped)
 }
 
 export function oklchToHex(
@@ -33,12 +86,12 @@ export function oklchToHex(
   hue: number,
   gamutPolicy: GamutPolicy = 'css',
 ) {
-  const [red, green, blue] = oklchToRgb(lightness, chroma, hue, gamutPolicy)
-  const channel = (value: number) =>
-    Math.round(value * 255)
-      .toString(16)
-      .padStart(2, '0')
-  return `#${channel(red)}${channel(green)}${channel(blue)}`
+  return hexTuple(oklchToRgb(lightness, chroma, hue, gamutPolicy))
+}
+
+export function oklchToOklab(oklch: OklchTuple): Vec3 {
+  const coords = new Color('oklch', normalizeOklch(oklch)).to('oklab').coords
+  return [coords[0] ?? 0, coords[1] ?? 0, coords[2] ?? oklch[0]]
 }
 
 export function textColorFor(lightness: number) {
@@ -50,7 +103,7 @@ function hueDistance(first: number, second: number) {
   return Math.min(distance, 360 - distance)
 }
 
-export function assignRoles(colors: RawColor[]): PlateColor[] {
+export function assignRoles(colors: MappedColor[]): PlateColor[] {
   const roles: ColourRole[] = Array.from({ length: colors.length }, () => 'Extra')
   const available = new Set(colors.map((_, index) => index))
 
@@ -71,17 +124,17 @@ export function assignRoles(colors: RawColor[]): PlateColor[] {
     return selected
   }
 
-  take((index) => -colors[index].oklch[0], 'Background')
-  take((index) => colors[index].oklch[0], 'Text')
+  take((index) => -colors[index].rawOklch[0], 'Background')
+  take((index) => colors[index].rawOklch[0], 'Text')
 
   const primary = take(
-    (index) => colors[index].oklch[1] * (1 - Math.abs(colors[index].oklch[0] - 0.58)),
+    (index) => colors[index].rawOklch[1] * (1 - Math.abs(colors[index].rawOklch[0] - 0.58)),
     'Primary',
   )
 
   if (colors.length >= 4) {
     take(
-      (index) => colors[index].oklch[1] * (1 - Math.abs(colors[index].oklch[0] - 0.48)),
+      (index) => colors[index].rawOklch[1] * (1 - Math.abs(colors[index].rawOklch[0] - 0.48)),
       'Secondary',
     )
   }
@@ -90,9 +143,9 @@ export function assignRoles(colors: RawColor[]): PlateColor[] {
     take(
       (index) =>
         primary >= 0
-          ? hueDistance(colors[index].oklch[2], colors[primary].oklch[2]) *
-            (0.4 + colors[index].oklch[1])
-          : colors[index].oklch[1],
+          ? hueDistance(colors[index].rawOklch[2], colors[primary].rawOklch[2]) *
+            (0.4 + colors[index].rawOklch[1])
+          : colors[index].rawOklch[1],
       'Accent',
     )
   }
@@ -100,6 +153,7 @@ export function assignRoles(colors: RawColor[]): PlateColor[] {
   return colors.map((color, index) => ({
     ...color,
     id: `sample-${index}`,
+    oklch: color.rawOklch,
     role: roles[index],
   }))
 }

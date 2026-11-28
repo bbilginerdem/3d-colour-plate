@@ -1,4 +1,4 @@
-import { assignRoles, clamp, lerp, normalizeHue, oklchToHex } from './color'
+import { assignRoles, clamp, lerp, mapOklchColor, normalizeHue } from './color'
 import { createSamplerState, getSamplerSamplePoints } from './sampler'
 import type {
   ColourCount,
@@ -82,7 +82,7 @@ export function samplePlaneOklch(
   ]
 }
 
-function sampleSamplerPoint(state: PlateState, point: Vec3): [number, number, number] {
+export function sampleSamplerPoint(state: PlateState, point: Vec3): [number, number, number] {
   const vertical = clamp((point[2] + 1) / 2, 0, 1)
   const lightness = lerp(state.lightness.min, state.lightness.max, vertical)
   if (state.sampler.space === 'oklch') {
@@ -101,18 +101,16 @@ function sampleSamplerPoint(state: PlateState, point: Vec3): [number, number, nu
 }
 
 export function generatePalette(state: PlateState): PlateColor[] {
+  const gamutPolicy = state.workspace === '2d' ? 'css' : state.sampler.gamutPolicy
   const raw =
     state.workspace === '2d'
       ? Array.from({ length: state.colorCount }, (_, index) => {
           const oklch = sample2d(state, sampleCyclic2d(state.handles2d, index / state.colorCount))
-          return { oklch, hex: oklchToHex(...oklch, 'css') }
+          return mapOklchColor(oklch, gamutPolicy)
         })
       : getSamplerSamplePoints(state.sampler).map((point) => {
           const oklch = sampleSamplerPoint(state, point)
-          return {
-            oklch,
-            hex: oklchToHex(...oklch, state.sampler.gamutPolicy),
-          }
+          return mapOklchColor(oklch, gamutPolicy)
         })
 
   const generated = assignRoles(raw)

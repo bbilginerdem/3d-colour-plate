@@ -1,9 +1,14 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js'
-import { oklchToRgb } from '../core/color'
 import { getSamplerBounds, getSamplerCurvePoints, getSamplerSamplePoints } from '../core/sampler'
-import type { PlateColor, SamplerState, SamplerTransform } from '../core/types'
+import type {
+  CorrectionVector,
+  GamutSlicePlane,
+  PlateColor,
+  SamplerState,
+  SamplerTransform,
+} from '../core/types'
 import {
   type CameraPreset,
   defaultFrameBounds,
@@ -30,6 +35,8 @@ export interface SceneDiagnostics {
   disposed: boolean
   markerCount: number
   samplerKind: SamplerState['kind'] | null
+  gamutSliceCount: number
+  correctionVectorCount: number
 }
 
 const AXIS_LENGTH = 3.2
@@ -49,6 +56,15 @@ export class ParametricWorkspaceScene {
   private readonly listeners = new Set<WorkspaceSceneListener>()
   private readonly selectionHelper: THREE.Box3Helper
   private readonly samplerGroup = new THREE.Group()
+  private readonly gamutGroup = new THREE.Group()
+  private readonly correctionLines: THREE.LineSegments<
+    THREE.BufferGeometry,
+    THREE.LineBasicMaterial
+  >
+  private readonly markerColor = new THREE.Color()
+  private gamutSlices: GamutSlicePlane[] | null = null
+  private gamutSliceCount = 0
+  private correctionVectorCount = 0
   private readonly curveLine: THREE.Line<THREE.BufferGeometry, THREE.LineBasicMaterial>
   private readonly markers: THREE.InstancedMesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>
   private readonly markerLabels: THREE.Sprite[] = []
@@ -97,6 +113,7 @@ export class ParametricWorkspaceScene {
     this.scene.add(this.selectionHelper)
 
     this.scene.add(this.samplerGroup)
+    this.samplerGroup.add(this.gamutGroup)
     const curveGeometry = new THREE.BufferGeometry()
     curveGeometry.setAttribute(
       'position',
@@ -134,6 +151,23 @@ export class ParametricWorkspaceScene {
         this.markerLabels.push(label)
       }
     }
+
+    const correctionGeometry = new THREE.BufferGeometry()
+    correctionGeometry.setAttribute(
+      'position',
+      new THREE.BufferAttribute(new Float32Array(MAX_MARKERS * 2 * 3), 3),
+    )
+    correctionGeometry.setDrawRange(0, 0)
+    const correctionMaterial = new THREE.LineBasicMaterial({
+      color: '#ff5c8a',
+      transparent: true,
+      opacity: 0.95,
+      depthTest: false,
+    })
+    this.correctionLines = new THREE.LineSegments(correctionGeometry, correctionMaterial)
+    this.correctionLines.renderOrder = 7
+    this.correctionLines.frustumCulled = false
+    this.samplerGroup.add(this.correctionLines)
 
     this.transformControls = new TransformControls(this.camera, this.renderer.domElement)
     this.transformControls.setSize(0.72)
@@ -392,7 +426,67 @@ export class ParametricWorkspaceScene {
     this.requestRender()
   }
 
-  setSampler(sampler: SamplerState, colors: PlateColor[]) {
+  private clearGamutSlices() {
+    const children = [...this.gamutGroup.children]
+    children.forEach((child) => {
+      child.traverse((object) => {
+        const renderable = object as THREE.Mesh
+        renderable.geometry?.dispose()
+        const materials = Array.isArray(renderable.material)
+          ? renderable.material
+          : renderable.material
+            ? [renderable.material]
+            : []
+        materials.forEach((material) => {
+          material.dispose()
+        })
+      })
+      this.gamutGroup.remove(child)
+    })
+    this.gamutSliceCount = 0
+  }
+
+  private updateGamutSlices(slices: GamutSlicePlane[]) {
+    this.clearGamutSlices()
+    this.gamutSlices = slices
+    slices.forEach((slice) => {
+      const geometry = new THREE.BufferGeometry()
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(slice.positions.flat(), 3))
+      geometry.setAttribute('color', new THREE.Float32BufferAttribute(slice.colors.flat(), 3))
+      geometry.setIndex(slice.indices)
+      geometry.computeBoundingSphere()
+      const material = new THREE.MeshBasicMaterial({
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.2,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+      const mesh = new THREE.Mesh(geometry, material)
+      mesh.renderOrder = 2
+      this.gamutGroup.add(mesh)
+      this.gamutSliceCount += 1
+    })
+  }
+
+  private updateCorrectionVectors(vectors: CorrectionVector[]) {
+    const positions = this.correctionLines.geometry.attributes.position as THREE.BufferAttribute
+    vectors.forEach((vector, index) => {
+      positions.setXYZ(index * 2, ...vector.from)
+      positions.setXYZ(index * 2 + 1, ...vector.to)
+    })
+    positions.needsUpdate = true
+    this.correctionLines.geometry.setDrawRange(0, vectors.length * 2)
+    this.correctionLines.geometry.computeBoundingSphere()
+    this.correctionVectorCount = vectors.length
+  }
+
+  setSampler(
+    sampler: SamplerState,
+    colors: PlateColor[],
+    gamutSlices: GamutSlicePlane[],
+    correctionVectors: CorrectionVector[],
+  ) {
     if (this.disposed) return
     this.sampler = sampler
     const curvePoints = getSamplerCurvePoints(sampler, CURVE_SEGMENTS)
@@ -414,7 +508,8 @@ export class ParametricWorkspaceScene {
       this.markers.setMatrixAt(index, matrix)
       const color = colors[index]
       if (color) {
-        this.markers.setColorAt(index, new THREE.Color(...oklchToRgb(...color.oklch)))
+        this.markerColor.set(color.hex)
+        this.markers.setColorAt(index, this.markerColor)
       }
       const label = this.markerLabels[index]
       if (label) {
@@ -428,6 +523,9 @@ export class ParametricWorkspaceScene {
     this.markerLabels.forEach((label, index) => {
       label.visible = index < samplePoints.length
     })
+
+    if (gamutSlices !== this.gamutSlices) this.updateGamutSlices(gamutSlices)
+    this.updateCorrectionVectors(correctionVectors)
 
     if (!this.transformDragging) this.applyTransform(sampler.transform)
     this.requestRender()
@@ -496,6 +594,8 @@ export class ParametricWorkspaceScene {
       disposed: this.disposed,
       markerCount: this.markers.count,
       samplerKind: this.sampler?.kind ?? null,
+      gamutSliceCount: this.gamutSliceCount,
+      correctionVectorCount: this.correctionVectorCount,
     }
   }
 

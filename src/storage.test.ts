@@ -101,6 +101,23 @@ describe('legacy persistence and project files', () => {
     expect(parseProjectFile('{bad json')).toBeNull()
   })
 
+  it('rejects project files containing hostile custom formulas', () => {
+    const state = {
+      ...legacyState,
+      schemaVersion: 2,
+      sampler: {
+        kind: 'custom',
+        space: 'oklab',
+        params: {},
+        transform: { position: [0, 0, 0], rotation: [0, 0, 0], scale: 1 },
+        formula: { x: 'globalThis.pwned = true', y: '0', z: '0' },
+        sampling: { count: 5, distribution: 'arc-length', phase: 0 },
+        gamutPolicy: 'css',
+      },
+    }
+    expect(parseProjectFile(JSON.stringify(state))).toBeNull()
+  })
+
   it('migrates every old library entry', () => {
     const { values } = installBrowserStub()
     values.set('kromaweft.library.v1', JSON.stringify([legacyState, { version: 99 }]))

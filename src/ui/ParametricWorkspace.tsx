@@ -1,6 +1,12 @@
 import { AlertTriangle, ArrowLeft, Box, Maximize } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import type { PlateColor, SamplerState, SamplerTransform } from '../core/types'
+import type {
+  CorrectionVector,
+  GamutSlicePlane,
+  PlateColor,
+  SamplerState,
+  SamplerTransform,
+} from '../core/types'
 import type { CameraPreset } from '../scene/cameraPresets'
 import {
   ParametricWorkspaceScene,
@@ -10,6 +16,8 @@ import {
 interface ParametricWorkspaceProps {
   sampler: SamplerState
   colors: PlateColor[]
+  gamutSlices: GamutSlicePlane[]
+  correctionVectors: CorrectionVector[]
   onFallbackTo2D: () => void
   onTransformStart: () => void
   onTransformChange: (transform: SamplerTransform) => void
@@ -19,6 +27,8 @@ interface ParametricWorkspaceProps {
 export function ParametricWorkspace({
   sampler,
   colors,
+  gamutSlices,
+  correctionVectors,
   onFallbackTo2D,
   onTransformStart,
   onTransformChange,
@@ -76,8 +86,8 @@ export function ParametricWorkspace({
   }, [])
 
   useEffect(() => {
-    sceneRef.current?.setSampler(sampler, colors)
-  }, [sampler, colors])
+    sceneRef.current?.setSampler(sampler, colors, gamutSlices, correctionVectors)
+  }, [sampler, colors, gamutSlices, correctionVectors])
 
   const choosePreset = (preset: CameraPreset) => {
     sceneRef.current?.setCameraPreset(preset)

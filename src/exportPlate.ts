@@ -77,7 +77,7 @@ export function buildPlateSvg(state: PlateState, colors: PlateColor[]) {
       return `<g>
         <rect x="${x}" y="${y}" width="42" height="42" rx="10" fill="${color.hex}"/>
         <text x="${x + 58}" y="${y + 15}" font-family="Arial, sans-serif" font-size="14" font-weight="700" fill="${foreground}">${escapeXml(color.role)}</text>
-        <text x="${x + 58}" y="${y + 34}" font-family="Arial, sans-serif" font-size="12" fill="${foreground}" fill-opacity=".66">${color.hex.toUpperCase()} · oklch(${lightness.toFixed(2)} ${chroma.toFixed(2)} ${hue.toFixed(0)})</text>
+        <text x="${x + 58}" y="${y + 34}" font-family="Arial, sans-serif" font-size="12" fill="${foreground}" fill-opacity=".66">${color.hex.toUpperCase()} · oklch(${lightness.toFixed(2)} ${chroma.toFixed(2)} ${hue.toFixed(0)})${color.corrected ? ' · corrected' : ''}</text>
       </g>`
     })
     .join('')

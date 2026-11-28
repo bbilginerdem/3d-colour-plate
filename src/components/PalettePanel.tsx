@@ -1,3 +1,4 @@
+import { AlertTriangle } from 'lucide-react'
 import { textColorFor } from '../core/color'
 import { roleNames } from '../core/plate'
 import type { ColourRole, PlateColor } from '../core/types'
@@ -34,6 +35,15 @@ export function PalettePanel({ colors, onRoleChange }: PalettePanelProps) {
               ))}
             </select>
             <code>{color.hex.toUpperCase()}</code>
+            {color.corrected && (
+              <span
+                className="gamut-badge"
+                title={`Raw OKLCH(${color.rawOklch.map((value) => value.toFixed(2)).join(', ')}) → mapped OKLCH(${color.mappedOklch.map((value) => value.toFixed(2)).join(', ')})`}
+              >
+                <AlertTriangle size={9} />
+                Gamut corrected
+              </span>
+            )}
             <small>
               L {color.oklch[0].toFixed(2)} · C {color.oklch[1].toFixed(2)} · H{' '}
               {color.oklch[2].toFixed(0)}

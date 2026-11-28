@@ -1,4 +1,11 @@
 import { clamp } from './color'
+import {
+  defaultFormula,
+  type FormulaSet,
+  FormulaValidationError,
+  type ValidatedFormulaSet,
+  validateFormulaSet,
+} from './formula'
 import type {
   ColourCount,
   SamplerKind,
@@ -83,7 +90,12 @@ export function createSamplerState(
           scale: overrides.transform.scale,
         }
       : defaultTransform(),
-    formula: overrides.formula ? { ...overrides.formula } : undefined,
+    formula:
+      overrides.formula !== undefined
+        ? { ...overrides.formula }
+        : kind === 'custom'
+          ? { ...defaultFormula }
+          : undefined,
     sampling: {
       count: overrides.sampling?.count ?? 5,
       distribution: overrides.sampling?.distribution ?? 'arc-length',
@@ -132,17 +144,22 @@ export function normalizeSamplerState(value: unknown): SamplerState | null {
     }),
   )
 
-  const formula =
-    candidate.formula &&
-    typeof candidate.formula.x === 'string' &&
-    typeof candidate.formula.y === 'string' &&
-    typeof candidate.formula.z === 'string'
-      ? {
-          x: candidate.formula.x.slice(0, 500),
-          y: candidate.formula.y.slice(0, 500),
-          z: candidate.formula.z.slice(0, 500),
-        }
-      : undefined
+  let formula: FormulaSet | undefined
+  if (kind === 'custom') {
+    const sourceFormula = candidate.formula ?? defaultFormula
+    if (
+      typeof sourceFormula.x !== 'string' ||
+      typeof sourceFormula.y !== 'string' ||
+      typeof sourceFormula.z !== 'string'
+    ) {
+      return null
+    }
+    try {
+      formula = validateFormulaSet(sourceFormula).formula
+    } catch {
+      return null
+    }
+  }
 
   return createSamplerState(kind, {
     space: candidate.space,
@@ -228,7 +245,8 @@ export function getSamplerLocalPoint(sampler: SamplerState, t: number): Vec3 {
       return [Math.cos(angle) * radius, Math.sin(angle) * radius, 0]
     }
     case 'custom':
-      return [0, 0, 0]
+      if (!sampler.formula) throw new FormulaValidationError('Custom sampler formula is missing.')
+      return validateFormulaSet(sampler.formula).evaluate(amount)
   }
 }
 
@@ -244,6 +262,17 @@ export function isSamplerClosed(sampler: SamplerState) {
       return Number.isInteger(sampler.params.a) && Number.isInteger(sampler.params.b)
     case 'rose':
       return Number.isInteger(sampler.params.k)
+    case 'custom': {
+      if (!sampler.formula) return false
+      try {
+        const compiled = validateFormulaSet(sampler.formula)
+        const start = compiled.evaluate(0)
+        const end = compiled.evaluate(1)
+        return Math.hypot(end[0] - start[0], end[1] - start[1], end[2] - start[2]) < 0.000001
+      } catch {
+        return false
+      }
+    }
     default:
       return false
   }
@@ -276,9 +305,24 @@ export function applySamplerTransform(point: Vec3, transform: SamplerTransform):
   ]
 }
 
+function compileCustomSampler(sampler: SamplerState): ValidatedFormulaSet | null {
+  if (sampler.kind !== 'custom' || !sampler.formula) return null
+  try {
+    return validateFormulaSet(sampler.formula)
+  } catch {
+    return null
+  }
+}
+
 export function getSamplerCurvePoints(sampler: SamplerState, segments = 256): Vec3[] {
-  if (sampler.kind === 'custom') return []
   const safeSegments = Math.max(2, Math.round(segments))
+  if (sampler.kind === 'custom') {
+    const compiled = compileCustomSampler(sampler)
+    if (!compiled) return []
+    return Array.from({ length: safeSegments + 1 }, (_, index) =>
+      compiled.evaluate(index / safeSegments),
+    )
+  }
   return Array.from({ length: safeSegments + 1 }, (_, index) =>
     getSamplerLocalPoint(sampler, index / safeSegments),
   )
@@ -289,6 +333,7 @@ interface ArcLengthLookup {
   points: Vec3[]
   cumulative: number[]
   total: number
+  evaluate?: (t: number) => Vec3
 }
 
 function buildArcLengthLookup(sampler: SamplerState, segments = 512): ArcLengthLookup {
@@ -302,10 +347,18 @@ function buildArcLengthLookup(sampler: SamplerState, segments = 512): ArcLengthL
         Math.hypot(current[0] - previous[0], current[1] - previous[1], current[2] - previous[2]),
     )
   }
-  return { sampler, points, cumulative, total: cumulative[cumulative.length - 1] }
+  const custom = compileCustomSampler(sampler)
+  return {
+    sampler,
+    points,
+    cumulative,
+    total: cumulative[cumulative.length - 1],
+    evaluate: custom?.evaluate,
+  }
 }
 
 function sampleArcLength(lookup: ArcLengthLookup, amount: number): Vec3 {
+  if (!lookup.points.length) return [0, 0, 0]
   if (lookup.total <= 0.000001) return [...lookup.points[0]]
   const target = clamp(amount, 0, 1) * lookup.total
   let low = 0
@@ -321,11 +374,12 @@ function sampleArcLength(lookup: ArcLengthLookup, amount: number): Vec3 {
   const fraction =
     segmentLength > 0.000001 ? (target - lookup.cumulative[lower]) / segmentLength : 0
   const t = (lower + fraction) / (lookup.points.length - 1)
-  return getSamplerLocalPoint(lookup.sampler, t)
+  return lookup.evaluate ? lookup.evaluate(t) : getSamplerLocalPoint(lookup.sampler, t)
 }
 
 export function getSamplerSamplePoints(sampler: SamplerState): Vec3[] {
-  if (sampler.kind === 'custom') return []
+  const custom = compileCustomSampler(sampler)
+  if (sampler.kind === 'custom' && !custom) return []
   const closed = isSamplerClosed(sampler)
   const denominator = closed ? sampler.sampling.count : sampler.sampling.count - 1
   const phase = normalizePhase(sampler.sampling.phase)
@@ -335,14 +389,27 @@ export function getSamplerSamplePoints(sampler: SamplerState): Vec3[] {
   })
   const lookup =
     sampler.sampling.distribution === 'arc-length' ? buildArcLengthLookup(sampler, 512) : null
+  if (lookup && !lookup.points.length) return []
 
   return amounts.map((amount) => {
     const local =
       sampler.sampling.distribution === 'uniform-t'
-        ? getSamplerLocalPoint(sampler, amount)
+        ? custom
+          ? custom.evaluate(amount)
+          : getSamplerLocalPoint(sampler, amount)
         : sampleArcLength(lookup as ArcLengthLookup, amount)
     return applySamplerTransform(local, sampler.transform)
   })
+}
+
+export function getSamplerCentroid(sampler: SamplerState, segments = 128): Vec3 {
+  const points = getSamplerCurvePoints(sampler, segments)
+  if (!points.length) return [0, 0, 0]
+  return [
+    points.reduce((total, point) => total + point[0], 0) / points.length,
+    points.reduce((total, point) => total + point[1], 0) / points.length,
+    points.reduce((total, point) => total + point[2], 0) / points.length,
+  ]
 }
 
 export function getSamplerBounds(sampler: SamplerState) {

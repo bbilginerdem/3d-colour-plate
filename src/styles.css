@@ -673,6 +673,10 @@ input[type="range"] {
   height: 34px;
 }
 
+.sampler-preset.custom > svg {
+  height: 34px;
+}
+
 .sampler-intent {
   margin: 0;
   color: var(--muted);
@@ -752,6 +756,90 @@ input[type="range"] {
   text-align: right;
 }
 
+.gamut-policy {
+  display: grid;
+  min-inline-size: 0;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.gamut-policy legend {
+  margin-bottom: 6px;
+  color: #d4d1d9;
+  font-size: 9px;
+  font-weight: 650;
+}
+
+.gamut-policy small {
+  color: var(--faint);
+  font-size: 8px;
+  line-height: 1.4;
+}
+
+.formula-controls {
+  display: grid;
+  gap: 9px;
+  padding-top: 11px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.formula-controls .sampler-subheading output {
+  margin-left: auto;
+  color: var(--muted);
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 8px;
+  font-weight: 500;
+}
+
+.formula-controls .sampler-subheading output.invalid {
+  color: #ff8fa8;
+}
+
+.formula-inputs {
+  display: grid;
+  gap: 8px;
+}
+
+.formula-inputs label {
+  display: grid;
+  gap: 4px;
+}
+
+.formula-inputs input {
+  width: 100%;
+  min-height: 32px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #0f0f12;
+  color: var(--text);
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 9px;
+}
+
+.formula-inputs input[aria-invalid="true"] {
+  border-color: rgba(255, 92, 138, 0.6);
+}
+
+.formula-error {
+  color: #ff8fa8;
+  font-size: 8px;
+  line-height: 1.4;
+}
+
+.formula-set-error {
+  margin: 0;
+}
+
+.formula-help {
+  margin: 0;
+  color: var(--faint);
+  font-size: 8px;
+  line-height: 1.45;
+}
+
 .palette-heading {
   display: flex;
   align-items: end;
@@ -805,6 +893,22 @@ input[type="range"] {
 .colour-card-body code {
   color: var(--text);
   font-size: 10px;
+}
+
+.gamut-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  padding: 3px 5px;
+  border: 1px solid rgba(255, 92, 138, 0.28);
+  border-radius: 5px;
+  background: rgba(255, 92, 138, 0.08);
+  color: #ff9db7;
+  font-size: 7px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
 }
 
 .colour-card-body small {
@@ -1419,6 +1523,13 @@ input[type="range"] {
     align-items: flex-start;
     flex-direction: column;
   }
+}
+
+.formula-controls .formula-inputs label > span {
+  color: #d4d1d9;
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 9px;
+  font-weight: 650;
 }
 
 @media (prefers-reduced-motion: reduce) {

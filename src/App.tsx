@@ -19,6 +19,7 @@ import { AppPreview } from './components/AppPreview'
 import { DiscEditor } from './components/DiscEditor'
 import { PalettePanel } from './components/PalettePanel'
 import { PresetGallery } from './components/PresetGallery'
+import { generateCorrectionVectors, generateGamutSlices } from './core/gamut'
 import {
   colourCounts,
   createDefaultPlate,
@@ -26,6 +27,7 @@ import {
   randomizePlate,
   withWorkspace,
 } from './core/plate'
+import { createSamplerState } from './core/sampler'
 import type {
   ColourCount,
   ColourRole,
@@ -134,6 +136,30 @@ export default function App() {
     commitTransaction,
   } = usePlateHistory(initial)
   const palette = useMemo(() => generatePalette(state), [state])
+  const gamutSlices = useMemo(() => {
+    const fieldState = createDefaultPlate({
+      workspace: '3d',
+      hue: state.hue,
+      chroma: state.chroma,
+      lightness: state.lightness,
+      sampler: createSamplerState(state.sampler.kind, {
+        space: state.sampler.space,
+        params: state.sampler.params,
+      }),
+    })
+    return generateGamutSlices(fieldState)
+  }, [
+    state.sampler.kind,
+    state.sampler.space,
+    state.sampler.params,
+    state.hue,
+    state.chroma,
+    state.lightness,
+  ])
+  const correctionVectors = useMemo(
+    () => generateCorrectionVectors(state, palette),
+    [state, palette],
+  )
   const [initialising, setInitialising] = useState(true)
   const [exporting, setExporting] = useState(false)
   const [exportSize, setExportSize] = useState(2400)
@@ -564,6 +590,8 @@ export default function App() {
                 <ParametricWorkspace
                   sampler={state.sampler}
                   colors={palette}
+                  gamutSlices={gamutSlices}
+                  correctionVectors={correctionVectors}
                   onFallbackTo2D={() => changeWorkspace('2d')}
                   onTransformStart={handleTransformStart}
                   onTransformChange={queueTransform}

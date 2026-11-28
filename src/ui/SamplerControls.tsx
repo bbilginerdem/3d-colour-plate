@@ -1,4 +1,5 @@
-import { Box, Move, RotateCw, Sliders } from 'lucide-react'
+import { Box, Braces, Move, RotateCw, Sliders } from 'lucide-react'
+import { defaultFormula } from '../core/formula'
 import { samplerPresets } from '../core/presets'
 import {
   createSamplerState,
@@ -7,6 +8,7 @@ import {
   samplingDistributions,
 } from '../core/sampler'
 import type { SamplerKind, SamplerState, SamplerTransform, Vec3 } from '../core/types'
+import { FormulaControls } from './FormulaControls'
 
 interface SamplerControlsProps {
   sampler: SamplerState
@@ -81,6 +83,16 @@ export function SamplerControls({ sampler, onChange }: SamplerControlsProps) {
   const selectedPreset = samplerPresets.find((preset) => preset.kind === sampler.kind)
   const definitions = samplerParamDefinitions[sampler.kind]
   const updateTransform = (transform: SamplerTransform) => onChange({ ...sampler, transform })
+  const selectCustom = () =>
+    onChange(
+      createSamplerState('custom', {
+        space: sampler.space,
+        formula: sampler.formula ?? defaultFormula,
+        transform: sampler.transform,
+        sampling: sampler.sampling,
+        gamutPolicy: sampler.gamutPolicy,
+      }),
+    )
 
   return (
     <section className="sampler-controls" aria-label="Sampler controls">
@@ -115,8 +127,18 @@ export function SamplerControls({ sampler, onChange }: SamplerControlsProps) {
             <span>{preset.name}</span>
           </button>
         ))}
+        <button
+          type="button"
+          className={`sampler-preset custom ${sampler.kind === 'custom' ? 'active' : ''}`}
+          onClick={selectCustom}
+          title="Define X, Y, and Z with a validated formula."
+        >
+          <Braces size={22} />
+          <span>Custom formula</span>
+        </button>
       </div>
       {selectedPreset && <p className="sampler-intent">{selectedPreset.description}</p>}
+      {sampler.kind === 'custom' && <FormulaControls sampler={sampler} onChange={onChange} />}
 
       <div className="sampler-subsection">
         <div className="sampler-subheading">
@@ -135,6 +157,27 @@ export function SamplerControls({ sampler, onChange }: SamplerControlsProps) {
             <option value="oklch">OKLCH — x=C, y=h, z=L</option>
           </select>
         </label>
+        <fieldset className="gamut-policy">
+          <legend>Gamut mapping</legend>
+          <div className="segmented">
+            {(['css', 'clip'] as const).map((policy) => (
+              <button
+                type="button"
+                key={policy}
+                className={sampler.gamutPolicy === policy ? 'active' : ''}
+                aria-pressed={sampler.gamutPolicy === policy}
+                onClick={() => onChange({ ...sampler, gamutPolicy: policy })}
+              >
+                {policy === 'css' ? 'CSS' : 'Clip'}
+              </button>
+            ))}
+          </div>
+          <small>
+            {sampler.gamutPolicy === 'css'
+              ? 'Preserves hue relationships while reducing chroma.'
+              : 'Clips RGB channels directly for harder colour boundaries.'}
+          </small>
+        </fieldset>
         <div className="param-inputs">
           {Object.entries(definitions).map(([key, definition]) => (
             <label key={key}>
