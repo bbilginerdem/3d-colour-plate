@@ -5,8 +5,6 @@ import {
   Download,
   FileDown,
   FolderOpen,
-  Pause,
-  Play,
   Redo2,
   RotateCcw,
   Save,
@@ -48,9 +46,9 @@ import type {
 } from './types'
 import { usePlateHistory } from './usePlateHistory'
 
-const EllipseEditor = lazy(() =>
-  import('./components/EllipseEditor').then((module) => ({
-    default: module.EllipseEditor,
+const ParametricWorkspace = lazy(() =>
+  import('./ui/ParametricWorkspace').then((module) => ({
+    default: module.ParametricWorkspace,
   })),
 )
 
@@ -132,7 +130,6 @@ export default function App() {
   const { state, update, load, undo, redo, canUndo, canRedo } =
     usePlateHistory(initial)
   const palette = useMemo(() => generatePalette(state), [state])
-  const [playing, setPlaying] = useState(false)
   const [exporting, setExporting] = useState(false)
   const [exportSize, setExportSize] = useState(2400)
   const [toast, setToast] = useState('')
@@ -181,7 +178,6 @@ export default function App() {
   }
 
   const changeWorkspace = (workspace: WorkspaceMode) => {
-    setPlaying(false)
     update((current) => withWorkspace(current, workspace))
   }
 
@@ -325,7 +321,7 @@ export default function App() {
                   ) : (
                     <>
                       <Box size={13} />
-                      3D ellipse
+                      3D graph
                     </>
                   )}
                 </button>
@@ -443,7 +439,6 @@ export default function App() {
               className="button ghost"
               onClick={() => {
                 load(createDefaultPlate())
-                setPlaying(false)
                 notify('Plate reset.')
               }}
             >
@@ -457,20 +452,12 @@ export default function App() {
           <div className="stage-toolbar">
             <div>
               <span className="eyebrow">Live canvas</span>
-              <h2>{state.workspace === '2d' ? 'Spectral disc' : 'Symmetric ellipse'}</h2>
+              <h2>{state.workspace === '2d' ? 'Spectral disc' : 'Parametric graph'}</h2>
             </div>
             <div className="stage-tools">
-              <span className="mode-badge">OKLCH · Lightness</span>
-              {state.workspace === '3d' && (
-                <button
-                  type="button"
-                  className={`button small ${playing ? 'primary' : 'secondary'}`}
-                  onClick={() => setPlaying((current) => !current)}
-                >
-                  {playing ? <Pause size={13} /> : <Play size={13} />}
-                  {playing ? 'Pause motion' : 'Play motion'}
-                </button>
-              )}
+              <span className="mode-badge">
+                {state.workspace === '2d' ? 'OKLCH · Lightness' : 'OKLab · Scene scaffold'}
+              </span>
             </div>
           </div>
 
@@ -486,11 +473,8 @@ export default function App() {
                   <div className="editor-loading">Loading 3D workspace…</div>
                 }
               >
-                <EllipseEditor
-                  state={state}
-                  playing={playing}
-                  onPlayingChange={setPlaying}
-                  onHandlesChange={(handles3d) => patch({ handles3d })}
+                <ParametricWorkspace
+                  onFallbackTo2D={() => changeWorkspace('2d')}
                 />
               </Suspense>
             )}
@@ -569,7 +553,6 @@ export default function App() {
       <PresetGallery
         onSelect={(preset) => {
           load({ ...preset })
-          setPlaying(false)
           notify(`Loaded “${preset.name}”.`)
         }}
       />
@@ -642,7 +625,7 @@ export default function App() {
                           ))}
                         </div>
                         <strong>{plate.name}</strong>
-                        <small>{plate.workspace === '2d' ? '2D disc' : '3D ellipse'} · {plate.colorCount} colours</small>
+                        <small>{plate.workspace === '2d' ? '2D disc' : '3D graph'} · {plate.colorCount} colours</small>
                       </button>
                       <button
                         type="button"
