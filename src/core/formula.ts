@@ -50,6 +50,7 @@ export class FormulaValidationError extends Error {
 
 const MAX_FORMULA_LENGTH = 500
 const MAX_NODES = 200
+const VALIDATION_SAMPLES = 33
 const functionArities: Record<FormulaFunction, number> = {
   sin: 1,
   cos: 1,
@@ -304,6 +305,17 @@ export function validateFormulaSet(formula: FormulaSet): ValidatedFormulaSet {
   const nodeCount = x.nodeCount + y.nodeCount + z.nodeCount
   if (nodeCount > MAX_NODES) {
     throw new FormulaValidationError(`Formula set exceeds the ${MAX_NODES}-node limit.`)
+  }
+  for (let index = 0; index < VALIDATION_SAMPLES; index += 1) {
+    const t = index / (VALIDATION_SAMPLES - 1)
+    try {
+      x.evaluate(t)
+      y.evaluate(t)
+      z.evaluate(t)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Invalid numeric result.'
+      throw new FormulaValidationError(`Formula failed at t=${t.toFixed(2)}: ${message}`)
+    }
   }
   const normalized: FormulaSet = {
     x: formula.x.trim(),

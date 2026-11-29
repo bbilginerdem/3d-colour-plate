@@ -20,6 +20,7 @@ Kromaweft is a local-first colour-plate studio. It turns a colour field into a r
 - Dragging any anchor rotates and scales the complete four-anchor ring.
 - The ring remains geometrically consistent while its anchors sample different parts of the wheel.
 - Hue, chroma, and lightness controls reshape the underlying field and generated palette.
+- The canvas field and generated swatches use the same OKLCH sampling function, so an anchor represents the colour shown beneath it.
 
 ### 3D parametric graph
 
@@ -30,7 +31,7 @@ Kromaweft is a local-first colour-plate studio. It turns a colour field into a r
 - Supports arc-length and uniform-t sampling with a phase offset.
 - Provides a transform gizmo plus numeric position, rotation, and scale inputs.
 - Coalesces each gizmo drag into one undo/redo entry.
-- Supports OKLab and OKLCH coordinate modes.
+- Supports OKLab and OKLCH coordinate modes; the selected mode survives save, share, and project import.
 - Shows three orthogonal gamut slice planes through the sampler centroid.
 - Draws correction vectors from raw out-of-gamut samples to their mapped colours.
 - Supports CSS and clip gamut-mapping policies.
@@ -42,6 +43,7 @@ Kromaweft is a local-first colour-plate studio. It turns a colour field into a r
 - Adds a Custom Formula sampler with live X/Y/Z expression editing.
 - Supports `t`, `pi`, `tau`, and `sin`, `cos`, `abs`, `sqrt`, `pow`, `min`, `max`, `clamp`, and `mix`.
 - Parses to a whitelisted AST with a 200-node combined limit; no `eval` or `Function` is used.
+- Validates numeric domains at points across the `t` interval before committing; curve sampling also fails closed if an invalid value is encountered.
 - Shows inline validation errors and preserves the last valid curve while editing.
 - Includes preset-formula approximations for every shape in the sampler library.
 

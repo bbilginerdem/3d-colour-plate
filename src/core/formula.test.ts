@@ -84,6 +84,19 @@ describe('formula parser and evaluator', () => {
     expect(() => compileFormula('pow(1e308, 2)').evaluate(0)).toThrow(/non-finite/)
     expect(() => compileFormula('clamp(1, 2, 0)').evaluate(0)).toThrow(/minimum/)
   })
+
+  it('rejects formula sets that fail anywhere in the sampling interval', () => {
+    expect(() => validateFormulaSet({ x: 'sqrt(-1)', y: '0', z: '0' })).toThrow(
+      /Formula failed at t=0.00/,
+    )
+    expect(() => validateFormulaSet({ x: 'sqrt(t - 0.5)', y: '0', z: '0' })).toThrow(
+      /Formula failed at t=0.00/,
+    )
+    expect(() => validateFormulaSet({ x: '1 / (t - 0.5)', y: '0', z: '0' })).toThrow(
+      /Formula failed at t=0.50/,
+    )
+    expect(() => validateFormulaSet({ x: 'sqrt(abs(sin(t*tau)))', y: '0', z: '0' })).not.toThrow()
+  })
 })
 
 describe('custom sampler formulas', () => {
@@ -123,6 +136,24 @@ describe('custom sampler formulas', () => {
     expect(getSamplerCurvePoints(sampler, 16)).toEqual([])
     expect(getSamplerSamplePoints(sampler)).toEqual([])
     expect(normalizeSamplerState(sampler)).toBeNull()
+  })
+
+  it('keeps the last valid curve when a formula has an invalid numeric domain', () => {
+    const sampler = createSamplerState('custom', {
+      formula: { x: 'sqrt(-1)', y: '0', z: '0' },
+    })
+    expect(getSamplerCurvePoints(sampler, 16)).toEqual([])
+    expect(getSamplerSamplePoints(sampler)).toEqual([])
+    expect(normalizeSamplerState(sampler)).toBeNull()
+  })
+
+  it('fails closed when a domain error occurs between validation samples', () => {
+    const sampler = createSamplerState('custom', {
+      formula: { x: '1 / (t - 1/512)', y: '0', z: '0' },
+    })
+    expect(() => validateFormulaSet(sampler.formula ?? { x: '0', y: '0', z: '0' })).not.toThrow()
+    expect(getSamplerCurvePoints(sampler, 512)).toEqual([])
+    expect(getSamplerSamplePoints(sampler)).toEqual([])
   })
 
   it('normalizes valid custom state', () => {

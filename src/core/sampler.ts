@@ -81,7 +81,7 @@ export function createSamplerState(
   )
   return {
     kind,
-    space: 'oklab',
+    space: overrides.space ?? 'oklab',
     params: { ...params, ...overrides.params },
     transform: overrides.transform
       ? {
@@ -319,9 +319,13 @@ export function getSamplerCurvePoints(sampler: SamplerState, segments = 256): Ve
   if (sampler.kind === 'custom') {
     const compiled = compileCustomSampler(sampler)
     if (!compiled) return []
-    return Array.from({ length: safeSegments + 1 }, (_, index) =>
-      compiled.evaluate(index / safeSegments),
-    )
+    try {
+      return Array.from({ length: safeSegments + 1 }, (_, index) =>
+        compiled.evaluate(index / safeSegments),
+      )
+    } catch {
+      return []
+    }
   }
   return Array.from({ length: safeSegments + 1 }, (_, index) =>
     getSamplerLocalPoint(sampler, index / safeSegments),
@@ -391,15 +395,19 @@ export function getSamplerSamplePoints(sampler: SamplerState): Vec3[] {
     sampler.sampling.distribution === 'arc-length' ? buildArcLengthLookup(sampler, 512) : null
   if (lookup && !lookup.points.length) return []
 
-  return amounts.map((amount) => {
-    const local =
-      sampler.sampling.distribution === 'uniform-t'
-        ? custom
-          ? custom.evaluate(amount)
-          : getSamplerLocalPoint(sampler, amount)
-        : sampleArcLength(lookup as ArcLengthLookup, amount)
-    return applySamplerTransform(local, sampler.transform)
-  })
+  try {
+    return amounts.map((amount) => {
+      const local =
+        sampler.sampling.distribution === 'uniform-t'
+          ? custom
+            ? custom.evaluate(amount)
+            : getSamplerLocalPoint(sampler, amount)
+          : sampleArcLength(lookup as ArcLengthLookup, amount)
+      return applySamplerTransform(local, sampler.transform)
+    })
+  } catch {
+    return []
+  }
 }
 
 export function getSamplerCentroid(sampler: SamplerState, segments = 128): Vec3 {

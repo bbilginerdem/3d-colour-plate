@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { clamp, oklchToRgb } from '../core/color'
+import { sampleDiscOklch } from '../core/plate'
 import type { PlateState, Point2 } from '../core/types'
 
 interface DiscEditorProps {
@@ -20,6 +21,7 @@ export function DiscEditor({ state, onHandlesChange }: DiscEditorProps) {
     handles: Point2[]
   } | null>(null)
   const [active, setActive] = useState<number | null>(null)
+  const { hue, chroma, lightness } = state
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -27,36 +29,116 @@ export function DiscEditor({ state, onHandlesChange }: DiscEditorProps) {
     const context = canvas.getContext('2d')
     if (!context) return
 
-    const resolution = 512
+    const resolution = 160
     canvas.width = resolution
     canvas.height = resolution
-    const center = resolution / 2
-    const radius = resolution / 2
-    const midpoint = (state.lightness.min + state.lightness.max) / 2
+    context.clearRect(0, 0, resolution, resolution)
+    const ranges = { hue, chroma, lightness }
     const tau = Math.PI * 2
-    const conic = context.createConicGradient(0, center, center)
-    const stops = 120
-
-    for (let index = 0; index <= stops; index += 1) {
-      const angle = (index / stops) * tau
-      const hueAmount = (angle + Math.PI / 2) / tau
-      const hue = state.hue.min + (state.hue.max - state.hue.min) * hueAmount
-      const chroma = state.chroma.max
-      const [red, green, blue] = oklchToRgb(midpoint, chroma, hue)
-      conic.addColorStop(
-        index / stops,
-        `rgb(${Math.round(red * 255)} ${Math.round(green * 255)} ${Math.round(blue * 255)})`,
+    const center = resolution / 2
+    const placeholder = context.createConicGradient(0, center, center)
+    const placeholderStops = 36
+    for (let index = 0; index <= placeholderStops; index += 1) {
+      const angle = (index / placeholderStops) * tau
+      const rgb = oklchToRgb(
+        ...sampleDiscOklch(ranges, {
+          x: Math.cos(angle) * 0.86,
+          y: Math.sin(angle) * 0.86,
+        }),
+      )
+      placeholder.addColorStop(
+        index / placeholderStops,
+        `rgb(${Math.round(rgb[0] * 255)} ${Math.round(rgb[1] * 255)} ${Math.round(rgb[2] * 255)})`,
       )
     }
-
-    context.fillStyle = conic
+    context.fillStyle = placeholder
     context.fillRect(0, 0, resolution, resolution)
-    const neutral = context.createRadialGradient(center, center, 0, center, center, radius)
+    const neutral = context.createRadialGradient(center, center, 0, center, center, center)
     neutral.addColorStop(0, 'rgb(255 255 255)')
     neutral.addColorStop(1, 'rgb(255 255 255 / 0)')
     context.fillStyle = neutral
     context.fillRect(0, 0, resolution, resolution)
-  }, [state.hue, state.chroma, state.lightness])
+
+    const renderField = () => {
+      const hueSegments = 48
+      const radialStops = 4
+      const radialRow = radialStops + 1
+      const lookup = new Float32Array((hueSegments + 1) * radialRow * 3)
+
+      for (let hueIndex = 0; hueIndex <= hueSegments; hueIndex += 1) {
+        const angle = -Math.PI + (hueIndex / hueSegments) * tau
+        for (let radialIndex = 0; radialIndex <= radialStops; radialIndex += 1) {
+          const radius = (radialIndex / radialStops) * 0.86
+          const rgb = oklchToRgb(
+            ...sampleDiscOklch(ranges, {
+              x: Math.cos(angle) * radius,
+              y: Math.sin(angle) * radius,
+            }),
+          )
+          const offset = (hueIndex * radialRow + radialIndex) * 3
+          lookup[offset] = rgb[0]
+          lookup[offset + 1] = rgb[1]
+          lookup[offset + 2] = rgb[2]
+        }
+      }
+
+      const image = context.createImageData(resolution, resolution)
+      const fieldRadius = resolution / 2
+      const pointScale = CENTER / RADIUS
+      for (let y = 0; y < resolution; y += 1) {
+        const normalizedY = (y + 0.5 - center) / fieldRadius
+        for (let x = 0; x < resolution; x += 1) {
+          const normalizedX = (x + 0.5 - center) / fieldRadius
+          const canvasRadius = Math.hypot(normalizedX, normalizedY)
+          if (canvasRadius > 1) continue
+
+          const pointX = normalizedX * pointScale
+          const pointY = normalizedY * pointScale
+          const radius = Math.hypot(pointX, pointY)
+          const huePosition =
+            clamp((Math.atan2(pointY, pointX) + Math.PI) / tau, 0, 1) * hueSegments
+          const radialPosition = clamp(radius / 0.86, 0, 1) * radialStops
+          const hue0 = Math.min(hueSegments - 1, Math.floor(huePosition))
+          const radial0 = Math.min(radialStops - 1, Math.floor(radialPosition))
+          const hueMix = huePosition - hue0
+          const radialMix = radialPosition - radial0
+          const offset00 = (hue0 * radialRow + radial0) * 3
+          const offset10 = ((hue0 + 1) * radialRow + radial0) * 3
+          const offset01 = (hue0 * radialRow + radial0 + 1) * 3
+          const offset11 = ((hue0 + 1) * radialRow + radial0 + 1) * 3
+          const pixelOffset = (y * resolution + x) * 4
+
+          for (let channel = 0; channel < 3; channel += 1) {
+            const lower =
+              lookup[offset00 + channel] * (1 - hueMix) + lookup[offset10 + channel] * hueMix
+            const upper =
+              lookup[offset01 + channel] * (1 - hueMix) + lookup[offset11 + channel] * hueMix
+            image.data[pixelOffset + channel] = Math.round(
+              (lower * (1 - radialMix) + upper * radialMix) * 255,
+            )
+          }
+          image.data[pixelOffset + 3] = Math.round(
+            clamp((1 - canvasRadius) * fieldRadius, 0, 1) * 255,
+          )
+        }
+      }
+
+      context.putImageData(image, 0, 0)
+    }
+
+    let idleId: number | undefined
+    let timeoutId: number | undefined
+    if (typeof window.requestIdleCallback === 'function') {
+      idleId = window.requestIdleCallback(renderField, { timeout: 120 })
+    } else {
+      timeoutId = window.setTimeout(renderField, 0)
+    }
+
+    return () => {
+      if (idleId !== undefined) window.cancelIdleCallback(idleId)
+      if (timeoutId !== undefined) window.clearTimeout(timeoutId)
+    }
+  }, [hue, chroma, lightness])
 
   const pointFromEvent = (event: React.PointerEvent<SVGCircleElement>): Point2 => {
     const svg = svgRef.current

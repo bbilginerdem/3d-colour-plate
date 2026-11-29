@@ -55,15 +55,18 @@ function sampleCyclic2d(points: Point2[], amount: number): Point2 {
   return mixPoint2d(points[index], points[next], position - Math.floor(position))
 }
 
-function sample2d(state: PlateState, point: Point2): [number, number, number] {
+export function sampleDiscOklch(
+  ranges: Pick<PlateState, 'hue' | 'chroma' | 'lightness'>,
+  point: Point2,
+): [number, number, number] {
   const angle = Math.atan2(point.y, point.x)
   const hueAmount = (angle + Math.PI) / (Math.PI * 2)
   const chromaAmount = clamp(Math.hypot(point.x, point.y) / 0.86, 0, 1)
   const lightnessAmount = clamp(Math.hypot(point.x, point.y) / 0.86, 0, 1)
   return [
-    lerp(0.98, (state.lightness.min + state.lightness.max) / 2, lightnessAmount),
-    lerp(state.chroma.min, state.chroma.max, chromaAmount),
-    normalizeHue(lerp(state.hue.min, state.hue.max, hueAmount)),
+    lerp(0.98, (ranges.lightness.min + ranges.lightness.max) / 2, lightnessAmount),
+    lerp(ranges.chroma.min, ranges.chroma.max, chromaAmount),
+    normalizeHue(lerp(ranges.hue.min, ranges.hue.max, hueAmount)),
   ]
 }
 
@@ -105,7 +108,10 @@ export function generatePalette(state: PlateState): PlateColor[] {
   const raw =
     state.workspace === '2d'
       ? Array.from({ length: state.colorCount }, (_, index) => {
-          const oklch = sample2d(state, sampleCyclic2d(state.handles2d, index / state.colorCount))
+          const oklch = sampleDiscOklch(
+            state,
+            sampleCyclic2d(state.handles2d, index / state.colorCount),
+          )
           return mapOklchColor(oklch, gamutPolicy)
         })
       : getSamplerSamplePoints(state.sampler).map((point) => {

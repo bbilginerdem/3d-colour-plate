@@ -68,6 +68,13 @@ describe('share encoding', () => {
     expect(await decodeShareState(encoded)).toEqual(state)
   })
 
+  it('preserves OKLCH mode through share encoding', async () => {
+    const state = createDefaultPlate({ workspace: '3d' })
+    state.sampler.space = 'oklch'
+    const encoded = await encodeShareState(state)
+    expect(await decodeShareState(encoded)).toEqual(state)
+  })
+
   it('loads legacy uncompressed base64url share links', async () => {
     const state = createDefaultPlate()
     const decoded = await decodeShareState(encodeLegacyState(state))

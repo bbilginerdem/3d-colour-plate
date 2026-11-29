@@ -112,6 +112,12 @@ describe('sampler presets', () => {
     expect(normalized?.sampling.phase).toBeCloseTo(0.2)
   })
 
+  it('preserves the selected coordinate space through creation and normalization', () => {
+    const sampler = createSamplerState('ring', { space: 'oklch' })
+    expect(sampler.space).toBe('oklch')
+    expect(normalizeSamplerState(JSON.parse(JSON.stringify(sampler)))).toEqual(sampler)
+  })
+
   it('defers custom formulas without evaluating them', () => {
     const sampler = createSamplerState('custom', {
       formula: { x: 'globalThis.pwned = true', y: '0', z: '0' },
