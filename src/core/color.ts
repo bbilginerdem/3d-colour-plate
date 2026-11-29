@@ -1,5 +1,20 @@
-import Color from 'colorjs.io'
+import {
+  ColorSpace,
+  contrastWCAG21,
+  getColor,
+  inGamut,
+  type PlainColorObject,
+  to,
+  toGamut,
+} from 'colorjs.io/fn'
+import OKLab from 'colorjs.io/src/spaces/oklab.js'
+import OKLCH from 'colorjs.io/src/spaces/oklch.js'
+import sRGB from 'colorjs.io/src/spaces/srgb.js'
 import type { ColourRole, GamutPolicy, OklchTuple, PlateColor, Vec3 } from './types'
+
+ColorSpace.register(sRGB)
+ColorSpace.register(OKLab)
+ColorSpace.register(OKLCH)
 
 export interface MappedColor {
   rawOklch: OklchTuple
@@ -21,8 +36,12 @@ function normalizeOklch(oklch: OklchTuple): OklchTuple {
   return [clamp(oklch[0], 0, 1), Math.max(0, oklch[1]), normalizeHue(oklch[2])]
 }
 
-function rgbTuple(color: Color): [number, number, number] {
-  const coords = color.to('srgb').coords
+function getOklchColor(oklch: OklchTuple) {
+  return getColor({ space: 'oklch', coords: oklch })
+}
+
+function rgbTuple(color: PlainColorObject): [number, number, number] {
+  const coords = to(color, 'srgb').coords
   return [clamp(coords[0] ?? 0, 0, 1), clamp(coords[1] ?? 0, 0, 1), clamp(coords[2] ?? 0, 0, 1)]
 }
 
@@ -35,15 +54,13 @@ function hexTuple(rgb: [number, number, number]) {
 }
 
 export function isOklchInSrgbGamut(oklch: OklchTuple) {
-  return new Color('oklch', normalizeOklch(oklch)).inGamut('srgb')
+  return inGamut(getOklchColor(normalizeOklch(oklch)), 'srgb')
 }
 
 function getMappedSource(rawOklch: OklchTuple, gamutPolicy: GamutPolicy) {
-  const source = new Color('oklch', rawOklch)
-  const corrected = !source.inGamut('srgb')
-  const mapped = corrected
-    ? new Color('oklch', rawOklch).toGamut({ space: 'srgb', method: gamutPolicy })
-    : new Color('oklch', rawOklch)
+  const source = getOklchColor(rawOklch)
+  const corrected = !inGamut(source, 'srgb')
+  const mapped = corrected ? toGamut(source, { space: 'srgb', method: gamutPolicy }) : source
   return { mapped, corrected }
 }
 
@@ -51,7 +68,7 @@ export function mapOklchColor(oklch: OklchTuple, gamutPolicy: GamutPolicy = 'css
   const rawOklch = normalizeOklch(oklch)
   const { mapped, corrected } = getMappedSource(rawOklch, gamutPolicy)
   const rgb = rgbTuple(mapped)
-  const mappedCoords = mapped.to('oklch').coords
+  const mappedCoords = to(mapped, 'oklch').coords
   const mappedOklch: OklchTuple = [
     clamp(mappedCoords[0] ?? rawOklch[0], 0, 1),
     Math.max(0, mappedCoords[1] ?? rawOklch[1]),
@@ -90,12 +107,18 @@ export function oklchToHex(
 }
 
 export function oklchToOklab(oklch: OklchTuple): Vec3 {
-  const coords = new Color('oklch', normalizeOklch(oklch)).to('oklab').coords
+  const coords = to(getOklchColor(normalizeOklch(oklch)), 'oklab').coords
   return [coords[0] ?? 0, coords[1] ?? 0, coords[2] ?? oklch[0]]
 }
 
 export function textColorFor(lightness: number) {
   return lightness > 0.62 ? '#151417' : '#f7f4ee'
+}
+
+export function accessibleTextColor(background: string) {
+  return contrastWCAG21(background, '#151417') >= contrastWCAG21(background, '#f7f4ee')
+    ? '#151417'
+    : '#f7f4ee'
 }
 
 function hueDistance(first: number, second: number) {

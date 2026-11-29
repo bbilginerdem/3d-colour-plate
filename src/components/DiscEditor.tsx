@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { clamp, lerp, oklchToRgb } from '../core/color'
+import { clamp, oklchToRgb } from '../core/color'
 import type { PlateState, Point2 } from '../core/types'
 
 interface DiscEditorProps {
@@ -27,33 +27,35 @@ export function DiscEditor({ state, onHandlesChange }: DiscEditorProps) {
     const context = canvas.getContext('2d')
     if (!context) return
 
-    const resolution = 256
+    const resolution = 512
     canvas.width = resolution
     canvas.height = resolution
-    const image = context.createImageData(resolution, resolution)
+    const center = resolution / 2
+    const radius = resolution / 2
     const midpoint = (state.lightness.min + state.lightness.max) / 2
+    const tau = Math.PI * 2
+    const conic = context.createConicGradient(0, center, center)
+    const stops = 120
 
-    for (let y = 0; y < resolution; y += 1) {
-      for (let x = 0; x < resolution; x += 1) {
-        const normalizedX = ((x + 0.5) / resolution) * 2 - 1
-        const normalizedY = ((y + 0.5) / resolution) * 2 - 1
-        const radius = Math.hypot(normalizedX, normalizedY)
-        if (radius > 1) continue
-
-        const angle = Math.atan2(normalizedY, normalizedX)
-        const hueAmount = (angle + Math.PI) / (Math.PI * 2)
-        const hue = state.hue.min + (state.hue.max - state.hue.min) * hueAmount
-        const chroma = state.chroma.min + (state.chroma.max - state.chroma.min) * radius
-        const [red, green, blue] = oklchToRgb(lerp(0.98, midpoint, radius), chroma, hue)
-        const offset = (y * resolution + x) * 4
-        image.data[offset] = Math.round(red * 255)
-        image.data[offset + 1] = Math.round(green * 255)
-        image.data[offset + 2] = Math.round(blue * 255)
-        image.data[offset + 3] = Math.round((1 - Math.max(0, radius - 0.94) * 16) * 255)
-      }
+    for (let index = 0; index <= stops; index += 1) {
+      const angle = (index / stops) * tau
+      const hueAmount = (angle + Math.PI / 2) / tau
+      const hue = state.hue.min + (state.hue.max - state.hue.min) * hueAmount
+      const chroma = state.chroma.max
+      const [red, green, blue] = oklchToRgb(midpoint, chroma, hue)
+      conic.addColorStop(
+        index / stops,
+        `rgb(${Math.round(red * 255)} ${Math.round(green * 255)} ${Math.round(blue * 255)})`,
+      )
     }
 
-    context.putImageData(image, 0, 0)
+    context.fillStyle = conic
+    context.fillRect(0, 0, resolution, resolution)
+    const neutral = context.createRadialGradient(center, center, 0, center, center, radius)
+    neutral.addColorStop(0, 'rgb(255 255 255)')
+    neutral.addColorStop(1, 'rgb(255 255 255 / 0)')
+    context.fillStyle = neutral
+    context.fillRect(0, 0, resolution, resolution)
   }, [state.hue, state.chroma, state.lightness])
 
   const pointFromEvent = (event: React.PointerEvent<SVGCircleElement>): Point2 => {

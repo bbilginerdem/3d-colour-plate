@@ -1,3 +1,4 @@
+import { registerSW } from 'virtual:pwa-register'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
@@ -11,3 +12,7 @@ createRoot(root).render(
     <App />
   </StrictMode>,
 )
+
+const registerServiceWorker = () => registerSW({ immediate: true })
+if (document.readyState === 'complete') registerServiceWorker()
+else window.addEventListener('load', registerServiceWorker, { once: true })

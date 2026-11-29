@@ -19,8 +19,6 @@ import { AppPreview } from './components/AppPreview'
 import { DiscEditor } from './components/DiscEditor'
 import { PalettePanel } from './components/PalettePanel'
 import { PresetGallery } from './components/PresetGallery'
-import { generateCorrectionVectors, generateGamutSlices } from './core/gamut'
-import { advancePhase } from './core/motion'
 import {
   colourCounts,
   createDefaultPlate,
@@ -28,7 +26,6 @@ import {
   randomizePlate,
   withWorkspace,
 } from './core/plate'
-import { createSamplerState } from './core/sampler'
 import type {
   ColourCount,
   ColourRole,
@@ -48,13 +45,17 @@ import {
   removeFromLibrary,
   saveToLibrary,
 } from './storage'
-import { SamplerControls } from './ui/SamplerControls'
-import { usePrefersReducedMotion } from './ui/usePrefersReducedMotion'
 import { usePlateHistory } from './usePlateHistory'
 
-const ParametricWorkspace = lazy(() =>
-  import('./ui/ParametricWorkspace').then((module) => ({
-    default: module.ParametricWorkspace,
+const SamplerControls = lazy(() =>
+  import('./ui/SamplerControls').then((module) => ({
+    default: module.SamplerControls,
+  })),
+)
+
+const Workspace3D = lazy(() =>
+  import('./ui/Workspace3D').then((module) => ({
+    default: module.Workspace3D,
   })),
 )
 
@@ -138,41 +139,12 @@ export default function App() {
     commitTransaction,
   } = usePlateHistory(initial)
   const palette = useMemo(() => generatePalette(state), [state])
-  const gamutSlices = useMemo(() => {
-    const fieldState = createDefaultPlate({
-      workspace: '3d',
-      hue: state.hue,
-      chroma: state.chroma,
-      lightness: state.lightness,
-      sampler: createSamplerState(state.sampler.kind, {
-        space: state.sampler.space,
-        params: state.sampler.params,
-      }),
-    })
-    return generateGamutSlices(fieldState, 12)
-  }, [
-    state.sampler.kind,
-    state.sampler.space,
-    state.sampler.params,
-    state.hue,
-    state.chroma,
-    state.lightness,
-  ])
-  const correctionVectors = useMemo(
-    () => generateCorrectionVectors(state, palette),
-    [state, palette],
-  )
   const [initialising, setInitialising] = useState(true)
   const [exporting, setExporting] = useState(false)
   const [exportSize, setExportSize] = useState(2400)
   const [toast, setToast] = useState('')
   const [libraryOpen, setLibraryOpen] = useState(false)
   const [library, setLibrary] = useState<PlateState[]>([])
-  const [motionPlaying, setMotionPlaying] = useState(false)
-  const [motionSpeed, setMotionSpeed] = useState<number>(1)
-  const reducedMotion = usePrefersReducedMotion()
-  const stateRef = useRef(state)
-  stateRef.current = state
   const importRef = useRef<HTMLInputElement>(null)
   const toastTimer = useRef<number | undefined>(undefined)
   const transformFrameRef = useRef<number | null>(null)
@@ -199,56 +171,6 @@ export default function App() {
   useEffect(() => {
     if (!initialising) persistCurrentPlate(state)
   }, [initialising, state])
-
-  useEffect(() => {
-    if (reducedMotion) setMotionPlaying(false)
-  }, [reducedMotion])
-
-  useEffect(() => {
-    if (!motionPlaying || reducedMotion) return
-    if (document.hidden) {
-      setMotionPlaying(false)
-      return
-    }
-    let frame = 0
-    let previous = performance.now()
-    let lastCommit = previous
-    let accumulated = 0
-    const tick = (now: number) => {
-      const delta = Math.min(0.1, (now - previous) / 1000)
-      previous = now
-      accumulated += delta
-      if (now - lastCommit >= 1000 / 30) {
-        const phase = advancePhase(
-          stateRef.current.sampler.sampling.phase,
-          accumulated,
-          motionSpeed,
-        )
-        accumulated = 0
-        lastCommit = now
-        update(
-          (current) => ({
-            ...current,
-            sampler: {
-              ...current.sampler,
-              sampling: { ...current.sampler.sampling, phase },
-            },
-          }),
-          { history: false },
-        )
-      }
-      frame = window.requestAnimationFrame(tick)
-    }
-    const onVisibilityChange = () => {
-      if (document.hidden) setMotionPlaying(false)
-    }
-    document.addEventListener('visibilitychange', onVisibilityChange)
-    frame = window.requestAnimationFrame(tick)
-    return () => {
-      window.cancelAnimationFrame(frame)
-      document.removeEventListener('visibilitychange', onVisibilityChange)
-    }
-  }, [motionPlaying, motionSpeed, reducedMotion, update])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -329,7 +251,6 @@ export default function App() {
   }
 
   const changeWorkspace = (workspace: WorkspaceMode) => {
-    setMotionPlaying(false)
     update((current) => withWorkspace(current, workspace))
   }
 
@@ -573,7 +494,9 @@ export default function App() {
           </div>
 
           {state.workspace === '3d' && (
-            <SamplerControls sampler={state.sampler} onChange={(sampler) => patch({ sampler })} />
+            <Suspense fallback={<div className="editor-loading">Loading sampler controls…</div>}>
+              <SamplerControls sampler={state.sampler} onChange={(sampler) => patch({ sampler })} />
+            </Suspense>
           )}
 
           <div className="control-group inline-control">
@@ -666,17 +589,9 @@ export default function App() {
               <DiscEditor state={state} onHandlesChange={(handles2d) => patch({ handles2d })} />
             ) : (
               <Suspense fallback={<div className="editor-loading">Loading 3D workspace…</div>}>
-                <ParametricWorkspace
-                  sampler={state.sampler}
+                <Workspace3D
+                  state={state}
                   colors={palette}
-                  gamutSlices={gamutSlices}
-                  correctionVectors={correctionVectors}
-                  phase={state.sampler.sampling.phase}
-                  playing={motionPlaying}
-                  speed={motionSpeed}
-                  reducedMotion={reducedMotion}
-                  onPlayingChange={setMotionPlaying}
-                  onSpeedChange={setMotionSpeed}
                   onScrubStart={handleScrubStart}
                   onPhaseChange={changePhase}
                   onScrubEnd={handleScrubEnd}

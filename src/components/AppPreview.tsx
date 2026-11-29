@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react'
+import { accessibleTextColor } from '../core/color'
 import type { ColourRole, PlateColor } from '../core/types'
 
 interface AppPreviewProps {
@@ -8,12 +9,15 @@ interface AppPreviewProps {
 export function AppPreview({ colors }: AppPreviewProps) {
   const byRole = (role: ColourRole, fallback: number) =>
     colors.find((color) => color.role === role)?.hex ?? colors[fallback % colors.length].hex
+  const primary = byRole('Primary', 1)
+  const accent = byRole('Accent', 2)
   const style = {
     '--preview-bg': byRole('Background', 0),
     '--preview-surface': byRole('Secondary', 1),
-    '--preview-text': byRole('Text', colors.length - 1),
-    '--preview-primary': byRole('Primary', 1),
-    '--preview-accent': byRole('Accent', 2),
+    '--preview-primary': primary,
+    '--preview-accent': accent,
+    '--preview-on-primary': accessibleTextColor(primary),
+    '--preview-on-accent': accessibleTextColor(accent),
   } as CSSProperties
 
   return (
