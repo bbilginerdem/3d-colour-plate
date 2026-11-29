@@ -1,9 +1,12 @@
 import {
   Box,
+  Braces,
   Circle,
   Download,
   FileDown,
+  FileText,
   FolderOpen,
+  Maximize,
   Redo2,
   RotateCcw,
   Save,
@@ -19,6 +22,8 @@ import { AppPreview } from './components/AppPreview'
 import { DiscEditor } from './components/DiscEditor'
 import { PalettePanel } from './components/PalettePanel'
 import { PresetGallery } from './components/PresetGallery'
+import { PreviewModal } from './components/PreviewModal'
+import { UseCaseGallery } from './components/UseCaseGallery'
 import {
   colourCounts,
   createDefaultPlate,
@@ -26,6 +31,7 @@ import {
   randomizePlate,
   withWorkspace,
 } from './core/plate'
+import { generateDesignMd, generateShadcnTheme } from './core/theme'
 import type {
   ColourCount,
   ColourRole,
@@ -56,6 +62,12 @@ const SamplerControls = lazy(() =>
 const Workspace3D = lazy(() =>
   import('./ui/Workspace3D').then((module) => ({
     default: module.Workspace3D,
+  })),
+)
+
+const MotionLayer = lazy(() =>
+  import('./ui/MotionLayer').then((module) => ({
+    default: module.MotionLayer,
   })),
 )
 
@@ -144,7 +156,9 @@ export default function App() {
   const [exportSize, setExportSize] = useState(2400)
   const [toast, setToast] = useState('')
   const [libraryOpen, setLibraryOpen] = useState(false)
+  const [previewOpen, setPreviewOpen] = useState(false)
   const [library, setLibrary] = useState<PlateState[]>([])
+  const [motionReady, setMotionReady] = useState(false)
   const importRef = useRef<HTMLInputElement>(null)
   const toastTimer = useRef<number | undefined>(undefined)
   const transformFrameRef = useRef<number | null>(null)
@@ -171,6 +185,17 @@ export default function App() {
   useEffect(() => {
     if (!initialising) persistCurrentPlate(state)
   }, [initialising, state])
+
+  useEffect(() => {
+    if (motionReady) return
+    const enableMotion = () => setMotionReady(true)
+    window.addEventListener('pointermove', enableMotion, { once: true, passive: true })
+    window.addEventListener('keydown', enableMotion, { once: true })
+    return () => {
+      window.removeEventListener('pointermove', enableMotion)
+      window.removeEventListener('keydown', enableMotion)
+    }
+  }, [motionReady])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -331,6 +356,22 @@ export default function App() {
     notify('Editable SVG exported.')
   }
 
+  const exportShadcnTheme = () => {
+    downloadBlob(
+      new Blob([generateShadcnTheme(palette)], { type: 'text/css' }),
+      `${slugify(state.name)}.theme.css`,
+    )
+    notify('Shadcn/Tailwind theme exported.')
+  }
+
+  const exportDesignMd = () => {
+    downloadBlob(
+      new Blob([generateDesignMd(state, palette)], { type: 'text/markdown' }),
+      'DESIGN.md',
+    )
+    notify('DESIGN.md exported for AI coding agents.')
+  }
+
   const exportPng = async () => {
     if (exportSize > 2400) {
       notify('4K and 8K exports will be part of Pro.')
@@ -358,6 +399,11 @@ export default function App() {
 
   return (
     <div className="app-shell">
+      {motionReady && (
+        <Suspense fallback={null}>
+          <MotionLayer colors={palette} />
+        </Suspense>
+      )}
       <header className="topbar">
         <div className="brand-block">
           <img src="/icon.svg" alt="" className="brand-icon" />
@@ -615,13 +661,23 @@ export default function App() {
         </section>
 
         <aside className="right-column">
-          <section className="panel preview-panel">
+          <section className="panel preview-panel preview-open">
+            <button
+              type="button"
+              className="preview-open-button"
+              aria-label="Expand live app preview"
+              onClick={() => setPreviewOpen(true)}
+            />
             <div className="panel-heading compact">
               <span className="eyebrow">In context</span>
               <h2>Live app preview</h2>
+              <span className="preview-expand">
+                <Maximize size={11} />
+                Expand
+              </span>
             </div>
             <AppPreview colors={palette} />
-            <p className="panel-caption">The same palette applied to a sample product interface.</p>
+            <p className="panel-caption">Click to expand and inspect desktop or mobile layouts.</p>
           </section>
 
           <section className="panel export-panel">
@@ -664,6 +720,20 @@ export default function App() {
                 Download SVG
               </button>
             </div>
+            <div className="handoff-section">
+              <span className="eyebrow">Theme & AI handoff</span>
+              <div className="handoff-actions">
+                <button type="button" className="button secondary" onClick={exportShadcnTheme}>
+                  <Braces size={13} />
+                  Shadcn CSS
+                </button>
+                <button type="button" className="button secondary" onClick={exportDesignMd}>
+                  <FileText size={13} />
+                  DESIGN.md
+                </button>
+              </div>
+              <p>Semantic Tailwind v4 tokens and an agent-ready design contract.</p>
+            </div>
             <p className="privacy-note">
               Generated, saved, and exported in your browser. No plate data leaves this device
               unless you share its URL.
@@ -678,6 +748,16 @@ export default function App() {
           notify(`Loaded “${preset.name}”.`)
         }}
       />
+
+      <UseCaseGallery
+        onSelect={(plate) => {
+          load({ ...plate })
+          notify(`Loaded “${plate.name}”.`)
+          window.scrollTo({ top: 0, behavior: 'smooth' })
+        }}
+      />
+
+      <PreviewModal colors={palette} open={previewOpen} onClose={() => setPreviewOpen(false)} />
 
       <footer className="app-footer">
         <span>Kromaweft prototype · Geometry-driven OKLCH colour plates</span>

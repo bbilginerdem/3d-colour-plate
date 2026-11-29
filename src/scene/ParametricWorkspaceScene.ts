@@ -41,6 +41,7 @@ export interface SceneDiagnostics {
   pixelRatio: number
   curveSegments: number
   hidden: boolean
+  pulsing: boolean
 }
 
 const AXIS_LENGTH = 3.2
@@ -85,6 +86,8 @@ export class ParametricWorkspaceScene {
   private disposed = false
   private contextLost = false
   private transformDragging = false
+  private reducedMotion = false
+  private pulseStart = 0
 
   constructor(container: HTMLElement, initialPreset: CameraPreset = 'iso') {
     this.container = container
@@ -144,7 +147,11 @@ export class ParametricWorkspaceScene {
     this.samplerGroup.add(this.curveLine)
 
     const markerGeometry = new THREE.SphereGeometry(0.065, 16, 16)
-    const markerMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff })
+    const markerMaterial = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 1,
+    })
     this.markers = new THREE.InstancedMesh(markerGeometry, markerMaterial, MAX_MARKERS)
     this.markers.count = 0
     this.markers.renderOrder = 5
@@ -419,6 +426,7 @@ export class ParametricWorkspaceScene {
       (-this.projectedMarker.y * 0.5 + 0.5) * this.container.clientHeight + this.container.offsetTop
     this.hoveredMarker = index
     this.renderer.domElement.style.cursor = 'pointer'
+    this.startPulse()
     this.emit({ type: 'marker-hover', index, x, y })
   }
 
@@ -451,12 +459,44 @@ export class ParametricWorkspaceScene {
     }
   }
 
+  private startPulse() {
+    if (this.reducedMotion || this.disposed || this.contextLost) return
+    this.pulseStart = performance.now()
+    this.requestRender()
+  }
+
+  setReducedMotion(reduced: boolean) {
+    this.reducedMotion = reduced
+    if (reduced) {
+      this.pulseStart = 0
+      this.curveLine.material.opacity = 0.92
+      this.markers.material.opacity = 1
+      this.correctionLines.material.opacity = 0.95
+    }
+  }
+
   private readonly renderFrame = () => {
     if (this.disposed || this.contextLost || this.hidden) return false
     const controlsChanged = this.controls.update()
+    let pulsing = false
+    if (this.pulseStart > 0) {
+      const progress = (performance.now() - this.pulseStart) / 420
+      if (progress >= 1) {
+        this.pulseStart = 0
+        this.curveLine.material.opacity = 0.92
+        this.markers.material.opacity = 1
+        this.correctionLines.material.opacity = 0.95
+      } else {
+        pulsing = true
+        const pulse = Math.sin(progress * Math.PI)
+        this.curveLine.material.opacity = 0.72 + pulse * 0.28
+        this.markers.material.opacity = 0.78 + pulse * 0.22
+        this.correctionLines.material.opacity = 0.6 + pulse * 0.4
+      }
+    }
     this.renderer.render(this.scene, this.camera)
     this.renderCount += 1
-    return controlsChanged
+    return controlsChanged || pulsing
   }
 
   private readonly requestRender = () => {
@@ -607,6 +647,7 @@ export class ParametricWorkspaceScene {
       if (this.hoveredMarker < this.markers.count) this.emitMarkerHover(this.hoveredMarker)
       else this.clearMarkerHover()
     }
+    this.startPulse()
     this.requestRender()
   }
 
@@ -678,6 +719,7 @@ export class ParametricWorkspaceScene {
       pixelRatio: this.renderer.getPixelRatio(),
       curveSegments: CURVE_SEGMENTS,
       hidden: this.hidden,
+      pulsing: this.pulseStart > 0,
     }
   }
 

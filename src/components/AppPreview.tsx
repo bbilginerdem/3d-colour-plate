@@ -43,9 +43,7 @@ export function AppPreview({ colors }: AppPreviewProps) {
               <div className="preview-eyebrow">Workspace</div>
               <div className="preview-title">Good morning, Alex</div>
             </div>
-            <button type="button" className="preview-button">
-              New project
-            </button>
+            <span className="preview-button">New project</span>
           </div>
           <div className="preview-stats">
             <div className="preview-stat">

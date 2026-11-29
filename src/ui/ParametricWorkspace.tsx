@@ -119,6 +119,10 @@ export function ParametricWorkspace({
     sceneRef.current?.setSampler(sampler, colors, gamutSlices, correctionVectors)
   }, [sampler, colors, gamutSlices, correctionVectors])
 
+  useEffect(() => {
+    sceneRef.current?.setReducedMotion(reducedMotion)
+  }, [reducedMotion])
+
   const choosePreset = (preset: CameraPreset) => {
     sceneRef.current?.setCameraPreset(preset)
   }

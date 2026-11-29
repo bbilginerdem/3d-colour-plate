@@ -121,6 +121,22 @@ export function accessibleTextColor(background: string) {
     : '#f7f4ee'
 }
 
+export function mixOklch(first: OklchTuple, second: OklchTuple, amount: number): OklchTuple {
+  const mixed = clamp(amount, 0, 1)
+  let hueDelta = second[2] - first[2]
+  if (hueDelta > 180) hueDelta -= 360
+  if (hueDelta < -180) hueDelta += 360
+  return [
+    lerp(first[0], second[0], mixed),
+    lerp(first[1], second[1], mixed),
+    normalizeHue(first[2] + hueDelta * mixed),
+  ]
+}
+
+export function shiftLightness(color: OklchTuple, amount: number): OklchTuple {
+  return [clamp(color[0] + amount, 0, 1), color[1], color[2]]
+}
+
 function hueDistance(first: number, second: number) {
   const distance = Math.abs(normalizeHue(first) - normalizeHue(second))
   return Math.min(distance, 360 - distance)

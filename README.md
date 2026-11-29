@@ -61,6 +61,8 @@ Kromaweft is a local-first colour-plate studio. It turns a colour field into a r
 - Allows every role to be changed manually.
 - Shows HEX and OKLCH values for each colour.
 - Applies the active roles to a live sample dashboard/interface.
+- Click the preview to expand it into a large desktop or mobile layout.
+- Designer use-case cards explain how to choose palettes for SaaS, editorial, commerce, and wellness products.
 
 ### Editing and organisation
 
@@ -80,6 +82,8 @@ Kromaweft is a local-first colour-plate studio. It turns a colour field into a r
 - SVG export preserves editable geometry and text.
 - Exports can include colour values and role labels.
 - Dark, light, and transparent plate backgrounds are supported.
+- Exports Shadcn/Tailwind v4 semantic CSS tokens for light and dark themes.
+- Exports a canonical eight-section `DESIGN.md` for AI coding agents.
 - 4K and 8K options are marked as Pro in the interface; billing is not implemented in this prototype.
 
 ## Prerequisites
