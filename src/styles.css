@@ -691,6 +691,46 @@ input[type="range"] {
   touch-action: none;
 }
 
+.plane-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.plane-axis,
+.plane-hint {
+  position: absolute;
+  color: rgba(247, 244, 238, 0.78);
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
+}
+
+.plane-axis-hue {
+  right: 16px;
+  bottom: 12px;
+}
+
+.plane-axis-lightness {
+  top: 50%;
+  left: 10px;
+  transform: translateY(-50%) rotate(-90deg);
+}
+
+.plane-axis-chroma {
+  right: 16px;
+  top: 12px;
+}
+
+.plane-hint {
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
 .scene-fallback {
   position: absolute;
   inset: 0;
@@ -748,7 +788,7 @@ input[type="range"] {
   gap: 8px;
 }
 
-.sampler-section-heading h3 {
+.sampler-section-heading h2 {
   font-size: 14px;
 }
 
@@ -887,6 +927,7 @@ input[type="range"] {
   text-align: right;
 }
 
+.field-mode,
 .gamut-policy {
   display: grid;
   min-inline-size: 0;
@@ -896,6 +937,7 @@ input[type="range"] {
   border: 0;
 }
 
+.field-mode legend,
 .gamut-policy legend {
   margin-bottom: 6px;
   color: #d4d1d9;
@@ -903,6 +945,7 @@ input[type="range"] {
   font-weight: 650;
 }
 
+.field-mode small,
 .gamut-policy small {
   color: var(--faint);
   font-size: 8px;
@@ -1006,6 +1049,13 @@ input[type="range"] {
   transition:
     transform 220ms ease,
     filter 220ms ease;
+}
+
+.palette-panel .colour-swatch > span {
+  padding: 2px 5px;
+  border-radius: 999px;
+  background: rgba(10, 10, 12, 0.82);
+  color: #f7f4ee;
 }
 
 .colour-card:hover .colour-swatch {

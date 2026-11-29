@@ -81,6 +81,7 @@ export function createSamplerState(
   )
   return {
     kind,
+    field: overrides.field ?? 'volume',
     space: overrides.space ?? 'oklab',
     params: { ...params, ...overrides.params },
     transform: overrides.transform
@@ -115,8 +116,15 @@ const normalizePhase = (phase: number) => ((phase % 1) + 1) % 1
 
 export function normalizeSamplerState(value: unknown): SamplerState | null {
   if (!value || typeof value !== 'object') return null
-  const candidate = value as Partial<SamplerState>
+  const candidate = value as Omit<Partial<SamplerState>, 'field'> & { field?: unknown }
   if (!candidate.kind || !samplerKinds.includes(candidate.kind)) return null
+  const field =
+    candidate.field === undefined
+      ? 'graph'
+      : candidate.field === 'plane'
+        ? 'volume'
+        : candidate.field
+  if (field !== 'graph' && field !== 'volume') return null
   if (candidate.space !== 'oklab' && candidate.space !== 'oklch') return null
   if (!candidate.transform || !isVec3(candidate.transform.position)) return null
   if (!isVec3(candidate.transform.rotation)) return null
@@ -162,6 +170,7 @@ export function normalizeSamplerState(value: unknown): SamplerState | null {
   }
 
   return createSamplerState(kind, {
+    field,
     space: candidate.space,
     params,
     transform: {
@@ -420,8 +429,8 @@ export function getSamplerCentroid(sampler: SamplerState, segments = 128): Vec3 
   ]
 }
 
-export function getSamplerBounds(sampler: SamplerState) {
-  const points = getSamplerCurvePoints(sampler, 128).map((point) =>
+export function getSamplerBounds(sampler: SamplerState, segments = 128) {
+  const points = getSamplerCurvePoints(sampler, segments).map((point) =>
     applySamplerTransform(point, sampler.transform),
   )
   if (!points.length) {

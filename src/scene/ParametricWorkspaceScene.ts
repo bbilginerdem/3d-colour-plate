@@ -1,7 +1,12 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js'
-import { getSamplerBounds, getSamplerCurvePoints, getSamplerSamplePoints } from '../core/sampler'
+import {
+  getSamplerBounds,
+  getSamplerCurvePoints,
+  getSamplerSamplePoints,
+  isSamplerClosed,
+} from '../core/sampler'
 import type {
   CorrectionVector,
   GamutSlicePlane,
@@ -9,6 +14,13 @@ import type {
   SamplerState,
   SamplerTransform,
 } from '../core/types'
+import {
+  constrainSamplerToVolume,
+  translateSamplerOnVolume,
+  VOLUME_SHAPE_SCALE,
+  type VolumeRanges,
+} from '../core/volume'
+import { ColourVolumeField } from './ColourVolumeField'
 import {
   type CameraPreset,
   defaultFrameBounds,
@@ -36,6 +48,9 @@ export interface SceneDiagnostics {
   disposed: boolean
   markerCount: number
   samplerKind: SamplerState['kind'] | null
+  samplerField: SamplerState['field'] | null
+  volumeVisible: boolean
+  directDragging: boolean
   gamutSliceCount: number
   correctionVectorCount: number
   pixelRatio: number
@@ -48,6 +63,10 @@ const AXIS_LENGTH = 3.2
 const GRID_SIZE = 6
 const MAX_MARKERS = 9
 const CURVE_SEGMENTS = 128
+const VOLUME_HALF_WIDTH = 2.2
+const VOLUME_HALF_HEIGHT = 1.6
+const VOLUME_HALF_DEPTH = 1.2
+const VOLUME_DEPTH = 0.06
 
 export class ParametricWorkspaceScene {
   private readonly container: HTMLElement
@@ -60,8 +79,24 @@ export class ParametricWorkspaceScene {
   private readonly resizeObserver: ResizeObserver
   private readonly listeners = new Set<WorkspaceSceneListener>()
   private readonly selectionHelper: THREE.Box3Helper
+  private readonly graphGroup = new THREE.Group()
+  private readonly samplerTransformGroup = new THREE.Group()
   private readonly samplerGroup = new THREE.Group()
   private readonly gamutGroup = new THREE.Group()
+  private readonly volumeField = new ColourVolumeField()
+  private readonly shapeMesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>
+  private readonly dragPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -VOLUME_DEPTH)
+  private readonly dragNormal = new THREE.Vector3()
+  private readonly dragCenter = new THREE.Vector3()
+  private readonly dragPoint = new THREE.Vector3()
+  private volumeDrag: {
+    pointerId: number
+    startPoint: THREE.Vector3
+    startClientY: number
+    startTransform: SamplerTransform
+    depthOnly: boolean
+  } | null = null
+  private samplerGeometrySignature = ''
   private readonly correctionLines: THREE.LineSegments<
     THREE.BufferGeometry,
     THREE.LineBasicMaterial
@@ -80,6 +115,8 @@ export class ParametricWorkspaceScene {
   private readonly curveLine: THREE.Line<THREE.BufferGeometry, THREE.LineBasicMaterial>
   private readonly markers: THREE.InstancedMesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>
   private readonly markerLabels: THREE.Sprite[] = []
+  private readonly graphAxisLabels: THREE.Sprite[] = []
+  private readonly volumeAxisLabels: THREE.Sprite[] = []
   private sampler: SamplerState | null = null
   private selection: FrameBounds | null = null
   private renderCount = 0
@@ -120,6 +157,11 @@ export class ParametricWorkspaceScene {
     this.controls.addEventListener('start', this.onOrbitStart)
     this.controls.addEventListener('end', this.onOrbitEnd)
 
+    this.scene.add(this.graphGroup)
+    this.scene.add(this.volumeField.group)
+    this.scene.add(this.samplerTransformGroup)
+    this.samplerTransformGroup.add(this.samplerGroup)
+
     this.createGrid()
     this.createAxes()
     this.createOrigin()
@@ -128,7 +170,18 @@ export class ParametricWorkspaceScene {
     this.selectionHelper.visible = false
     this.scene.add(this.selectionHelper)
 
-    this.scene.add(this.samplerGroup)
+    this.shapeMesh = new THREE.Mesh(
+      new THREE.BufferGeometry(),
+      new THREE.MeshBasicMaterial({
+        color: '#f7f4ee',
+        transparent: true,
+        opacity: 0.07,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    )
+    this.shapeMesh.renderOrder = 2
+    this.samplerGroup.add(this.shapeMesh)
     this.samplerGroup.add(this.gamutGroup)
     const curveGeometry = new THREE.BufferGeometry()
     curveGeometry.setAttribute(
@@ -191,7 +244,7 @@ export class ParametricWorkspaceScene {
 
     this.transformControls = new TransformControls(this.camera, this.renderer.domElement)
     this.transformControls.setSize(0.72)
-    this.transformControls.attach(this.samplerGroup)
+    this.transformControls.attach(this.samplerTransformGroup)
     this.scene.add(this.transformControls.getHelper())
     this.transformControls.addEventListener('dragging-changed', this.onTransformDragging)
     this.transformControls.addEventListener('objectChange', this.onTransformObjectChange)
@@ -201,7 +254,10 @@ export class ParametricWorkspaceScene {
     this.resizeObserver.observe(container)
     this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLost, false)
     this.renderer.domElement.addEventListener('webglcontextrestored', this.onContextRestored, false)
+    this.renderer.domElement.addEventListener('pointerdown', this.onPointerDown, true)
     this.renderer.domElement.addEventListener('pointermove', this.onPointerMove, false)
+    this.renderer.domElement.addEventListener('pointerup', this.onPointerUp, true)
+    this.renderer.domElement.addEventListener('pointercancel', this.onPointerUp, true)
     this.renderer.domElement.addEventListener('pointerleave', this.onPointerLeave, false)
     document.addEventListener('visibilitychange', this.onVisibilityChange, false)
     this.hidden = document.hidden
@@ -252,7 +308,7 @@ export class ParametricWorkspaceScene {
       material.opacity = 0.42
       material.depthWrite = false
     })
-    this.scene.add(grid)
+    this.graphGroup.add(grid)
   }
 
   private createAxes() {
@@ -261,24 +317,28 @@ export class ParametricWorkspaceScene {
       colour: number
       cssColour: string
       label: string
+      volumeLabel: string
     }> = [
       {
         direction: new THREE.Vector3(1, 0, 0),
         colour: 0xff6b6b,
         cssColour: '#ff8b8b',
         label: 'X · a',
+        volumeLabel: 'X · Hue',
       },
       {
         direction: new THREE.Vector3(0, 1, 0),
         colour: 0x7dff9b,
         cssColour: '#9affae',
         label: 'Y · b',
+        volumeLabel: 'Y · Lightness',
       },
       {
         direction: new THREE.Vector3(0, 0, 1),
         colour: 0x74a7ff,
         cssColour: '#9bbcff',
         label: 'Z · L',
+        volumeLabel: 'Z · Chroma',
       },
     ]
 
@@ -304,10 +364,20 @@ export class ParametricWorkspaceScene {
         material.depthTest = false
       })
       arrow.renderOrder = 4
-      this.scene.add(arrow)
+      this.graphGroup.add(arrow)
 
-      const label = this.createTextSprite(axis.label, axis.cssColour)
+      const label = this.createTextSprite(axis.label, axis.cssColour, this.graphGroup)
       label?.position.copy(axis.direction).multiplyScalar(AXIS_LENGTH + 0.36)
+      if (label) {
+        label.visible = false
+        this.graphAxisLabels.push(label)
+      }
+      const volumeLabel = this.createTextSprite(axis.volumeLabel, axis.cssColour, this.graphGroup)
+      volumeLabel?.position.copy(axis.direction).multiplyScalar(AXIS_LENGTH + 0.36)
+      if (volumeLabel) {
+        volumeLabel.visible = false
+        this.volumeAxisLabels.push(volumeLabel)
+      }
     })
 
     const tickGeometry = new THREE.BoxGeometry(0.085, 0.085, 0.085)
@@ -330,7 +400,7 @@ export class ParametricWorkspaceScene {
     ticks.instanceMatrix.needsUpdate = true
     if (ticks.instanceColor) ticks.instanceColor.needsUpdate = true
     ticks.renderOrder = 4
-    this.scene.add(ticks)
+    this.graphGroup.add(ticks)
   }
 
   private createOrigin() {
@@ -338,7 +408,7 @@ export class ParametricWorkspaceScene {
     const material = new THREE.MeshBasicMaterial({ color: 0xf7f4ee })
     const marker = new THREE.Mesh(geometry, material)
     marker.renderOrder = 5
-    this.scene.add(marker)
+    this.graphGroup.add(marker)
 
     const ringGeometry = new THREE.RingGeometry(0.13, 0.17, 32)
     const ringMaterial = new THREE.MeshBasicMaterial({
@@ -350,33 +420,70 @@ export class ParametricWorkspaceScene {
     })
     const ring = new THREE.Mesh(ringGeometry, ringMaterial)
     ring.renderOrder = 5
-    this.scene.add(ring)
+    this.graphGroup.add(ring)
   }
 
   private getTransform(): SamplerTransform {
+    if (this.sampler?.field === 'volume') {
+      return {
+        position: [
+          this.samplerTransformGroup.position.x / VOLUME_HALF_WIDTH,
+          this.samplerTransformGroup.position.y / VOLUME_HALF_HEIGHT,
+          this.samplerTransformGroup.position.z / VOLUME_HALF_DEPTH,
+        ],
+        rotation: [
+          THREE.MathUtils.radToDeg(this.samplerTransformGroup.rotation.x),
+          THREE.MathUtils.radToDeg(this.samplerTransformGroup.rotation.y),
+          THREE.MathUtils.radToDeg(this.samplerTransformGroup.rotation.z),
+        ],
+        scale: this.samplerTransformGroup.scale.x / (VOLUME_SHAPE_SCALE * VOLUME_HALF_HEIGHT),
+      }
+    }
     return {
       position: [
-        this.samplerGroup.position.x,
-        this.samplerGroup.position.y,
-        this.samplerGroup.position.z,
+        this.samplerTransformGroup.position.x,
+        this.samplerTransformGroup.position.y,
+        this.samplerTransformGroup.position.z,
       ],
       rotation: [
-        THREE.MathUtils.radToDeg(this.samplerGroup.rotation.x),
-        THREE.MathUtils.radToDeg(this.samplerGroup.rotation.y),
-        THREE.MathUtils.radToDeg(this.samplerGroup.rotation.z),
+        THREE.MathUtils.radToDeg(this.samplerTransformGroup.rotation.x),
+        THREE.MathUtils.radToDeg(this.samplerTransformGroup.rotation.y),
+        THREE.MathUtils.radToDeg(this.samplerTransformGroup.rotation.z),
       ],
-      scale: this.samplerGroup.scale.x,
+      scale: this.samplerTransformGroup.scale.x,
     }
   }
 
   private applyTransform(transform: SamplerTransform) {
-    this.samplerGroup.position.fromArray(transform.position)
-    this.samplerGroup.rotation.set(
+    if (this.sampler?.field === 'volume') {
+      this.samplerTransformGroup.position.set(
+        transform.position[0] * VOLUME_HALF_WIDTH,
+        transform.position[1] * VOLUME_HALF_HEIGHT,
+        transform.position[2] * VOLUME_HALF_DEPTH,
+      )
+      this.samplerTransformGroup.rotation.set(
+        THREE.MathUtils.degToRad(transform.rotation[0]),
+        THREE.MathUtils.degToRad(transform.rotation[1]),
+        THREE.MathUtils.degToRad(transform.rotation[2]),
+      )
+      this.samplerTransformGroup.scale.setScalar(
+        transform.scale * VOLUME_SHAPE_SCALE * VOLUME_HALF_HEIGHT,
+      )
+      this.samplerGroup.scale.set(
+        VOLUME_HALF_WIDTH / VOLUME_HALF_HEIGHT,
+        1,
+        VOLUME_HALF_DEPTH / VOLUME_HALF_HEIGHT,
+      )
+      return
+    }
+    this.samplerTransformGroup.position.fromArray(transform.position)
+    this.samplerTransformGroup.rotation.set(
       THREE.MathUtils.degToRad(transform.rotation[0]),
       THREE.MathUtils.degToRad(transform.rotation[1]),
       THREE.MathUtils.degToRad(transform.rotation[2]),
     )
-    this.samplerGroup.scale.setScalar(transform.scale)
+    this.samplerTransformGroup.scale.setScalar(transform.scale)
+    this.samplerGroup.scale.set(1, 1, 1)
   }
 
   private readonly onTransformDragging = (event: { value: unknown }) => {
@@ -387,14 +494,25 @@ export class ParametricWorkspaceScene {
       this.clearMarkerHover()
       this.emit({ type: 'transform-start' })
     } else {
-      this.emit({ type: 'transform-end', transform: this.getTransform() })
+      const raw = this.getTransform()
+      const transform =
+        this.sampler?.field === 'volume'
+          ? constrainSamplerToVolume({ ...this.sampler, transform: raw })
+          : raw
+      this.applyTransform(transform)
+      this.emit({ type: 'transform-end', transform })
     }
     this.requestRender()
   }
 
   private readonly onTransformObjectChange = () => {
     if (!this.sampler) return
-    const transform = this.getTransform()
+    const raw = this.getTransform()
+    const transform =
+      this.sampler.field === 'volume'
+        ? constrainSamplerToVolume({ ...this.sampler, transform: raw })
+        : raw
+    this.applyTransform(transform)
     this.sampler = { ...this.sampler, transform }
     this.emit({ type: 'transform-change', transform })
     this.requestRender()
@@ -430,19 +548,120 @@ export class ParametricWorkspaceScene {
     this.emit({ type: 'marker-hover', index, x, y })
   }
 
-  private readonly onPointerMove = (event: PointerEvent) => {
-    if (this.transformDragging || this.orbiting || this.contextLost) return
+  private updatePointer(event: PointerEvent) {
     const bounds = this.renderer.domElement.getBoundingClientRect()
     this.pointer.x = ((event.clientX - bounds.left) / bounds.width) * 2 - 1
     this.pointer.y = -((event.clientY - bounds.top) / bounds.height) * 2 + 1
     this.raycaster.setFromCamera(this.pointer, this.camera)
-    const hit = this.raycaster.intersectObject(this.markers)[0]
-    const index = hit?.instanceId
-    if (typeof index !== 'number') {
-      this.clearMarkerHover()
+  }
+
+  private intersectSampler() {
+    this.raycaster.params.Line.threshold = 0.12
+    const targets: THREE.Object3D[] = [this.curveLine, this.markers]
+    if (this.shapeMesh.visible && this.shapeMesh.geometry.attributes.position) {
+      targets.push(this.shapeMesh)
+    }
+    return this.raycaster.intersectObjects(targets, false)[0]
+  }
+
+  private readonly onPointerDown = (event: PointerEvent) => {
+    if (
+      event.button !== 0 ||
+      this.sampler?.field !== 'volume' ||
+      this.transformDragging ||
+      this.contextLost ||
+      this.transformControls.axis
+    ) {
       return
     }
-    if (index !== this.hoveredMarker) this.emitMarkerHover(index)
+    this.updatePointer(event)
+    if (!this.intersectSampler()) return
+    this.camera.getWorldDirection(this.dragNormal)
+    this.dragCenter.copy(this.samplerTransformGroup.position)
+    this.dragPlane.setFromNormalAndCoplanarPoint(this.dragNormal, this.dragCenter)
+    if (!this.raycaster.ray.intersectPlane(this.dragPlane, this.dragPoint)) return
+
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    this.volumeDrag = {
+      pointerId: event.pointerId,
+      startPoint: this.dragPoint.clone(),
+      startClientY: event.clientY,
+      startTransform: this.getTransform(),
+      depthOnly: event.shiftKey,
+    }
+    this.container.dataset.dragging = 'true'
+    this.container.dataset.dragMode = event.shiftKey ? 'depth' : 'screen'
+    this.controls.enabled = false
+    this.transformControls.enabled = false
+    this.renderer.domElement.style.cursor = event.shiftKey ? 'ns-resize' : 'grabbing'
+    this.renderer.domElement.setPointerCapture(event.pointerId)
+    this.clearMarkerHover()
+    this.emit({ type: 'transform-start' })
+  }
+
+  private readonly onPointerUp = (event: PointerEvent) => {
+    if (!this.volumeDrag || event.pointerId !== this.volumeDrag.pointerId) return
+    event.preventDefault()
+    if (this.renderer.domElement.hasPointerCapture(this.volumeDrag.pointerId)) {
+      this.renderer.domElement.releasePointerCapture(this.volumeDrag.pointerId)
+    }
+    this.volumeDrag = null
+    this.container.dataset.dragging = 'false'
+    delete this.container.dataset.dragMode
+    this.controls.enabled = true
+    this.transformControls.enabled = true
+    this.renderer.domElement.style.cursor = 'move'
+    this.emit({ type: 'transform-end', transform: this.getTransform() })
+    this.requestRender()
+  }
+
+  private readonly onPointerMove = (event: PointerEvent) => {
+    if (this.transformDragging || this.orbiting || this.contextLost) return
+    this.updatePointer(event)
+
+    if (this.volumeDrag && this.sampler) {
+      if (event.pointerId !== this.volumeDrag.pointerId) return
+      const dragSampler = { ...this.sampler, transform: this.volumeDrag.startTransform }
+      let transform: SamplerTransform | null
+      if (this.volumeDrag.depthOnly) {
+        transform = translateSamplerOnVolume(
+          dragSampler,
+          0,
+          0,
+          ((event.clientY - this.volumeDrag.startClientY) / this.container.clientHeight) * 2,
+        )
+      } else {
+        if (!this.raycaster.ray.intersectPlane(this.dragPlane, this.dragPoint)) return
+        transform = translateSamplerOnVolume(
+          dragSampler,
+          (this.dragPoint.x - this.volumeDrag.startPoint.x) / VOLUME_HALF_WIDTH,
+          (this.dragPoint.y - this.volumeDrag.startPoint.y) / VOLUME_HALF_HEIGHT,
+          (this.dragPoint.z - this.volumeDrag.startPoint.z) / VOLUME_HALF_DEPTH,
+        )
+      }
+      if (!transform) return
+      this.applyTransform(transform)
+      this.sampler = { ...this.sampler, transform }
+      this.emit({ type: 'transform-change', transform })
+      this.requestRender()
+      return
+    }
+
+    const markerHit = this.raycaster.intersectObject(this.markers)[0]
+    const index = markerHit?.instanceId
+    if (typeof index === 'number') {
+      if (index !== this.hoveredMarker) this.emitMarkerHover(index)
+      return
+    }
+    this.clearMarkerHover()
+    const overSampler =
+      this.sampler?.field === 'volume' && !this.transformControls.axis && this.intersectSampler()
+    this.renderer.domElement.style.cursor = overSampler
+      ? event.shiftKey
+        ? 'ns-resize'
+        : 'grab'
+      : 'move'
   }
 
   private readonly onPointerLeave = () => {
@@ -517,6 +736,11 @@ export class ParametricWorkspaceScene {
   private readonly onContextLost = (event: Event) => {
     event.preventDefault()
     this.contextLost = true
+    this.volumeDrag = null
+    this.container.dataset.dragging = 'false'
+    delete this.container.dataset.dragMode
+    this.controls.enabled = true
+    this.transformControls.enabled = true
     this.scheduler.cancel()
     this.emit({ type: 'context-lost' })
   }
@@ -600,11 +824,36 @@ export class ParametricWorkspaceScene {
   setSampler(
     sampler: SamplerState,
     colors: PlateColor[],
+    ranges: VolumeRanges,
     gamutSlices: GamutSlicePlane[],
     correctionVectors: CorrectionVector[],
   ) {
     if (this.disposed) return
+    const fieldChanged = this.sampler?.field !== sampler.field
     this.sampler = sampler
+    const volumeMode = sampler.field === 'volume'
+    this.container.dataset.field = sampler.field
+    this.container.dataset.volumeVisible = String(volumeMode)
+    this.volumeField.update(ranges, sampler.gamutPolicy)
+    this.volumeField.setVisible(volumeMode)
+    this.graphGroup.visible = true
+    this.graphAxisLabels.forEach((label) => {
+      label.visible = !volumeMode
+    })
+    this.volumeAxisLabels.forEach((label) => {
+      label.visible = volumeMode
+    })
+    this.gamutGroup.visible = !volumeMode
+    this.correctionLines.visible = !volumeMode
+    this.selectionHelper.visible = !volumeMode && Boolean(this.selection)
+    this.renderer.domElement.setAttribute(
+      'aria-label',
+      volumeMode
+        ? '3D volumetric colour workspace with hue, lightness, and chroma axes'
+        : '3D parametric colour workspace with labelled axes',
+    )
+    if (fieldChanged) this.setCameraPreset('iso')
+
     const curvePoints = getSamplerCurvePoints(sampler, CURVE_SEGMENTS)
     const positions = this.curveLine.geometry.attributes.position as THREE.BufferAttribute
     curvePoints.forEach((point, index) => {
@@ -612,6 +861,29 @@ export class ParametricWorkspaceScene {
     })
     positions.needsUpdate = true
     this.curveLine.geometry.setDrawRange(0, curvePoints.length)
+
+    const geometrySignature = JSON.stringify([
+      sampler.field,
+      sampler.kind,
+      sampler.params,
+      sampler.formula,
+    ])
+    if (geometrySignature !== this.samplerGeometrySignature) {
+      this.samplerGeometrySignature = geometrySignature
+      this.shapeMesh.geometry.dispose()
+      if (volumeMode && isSamplerClosed(sampler) && curvePoints.length > 2) {
+        const shape = new THREE.Shape()
+        shape.moveTo(curvePoints[0][0], curvePoints[0][1])
+        for (const point of curvePoints.slice(1)) shape.lineTo(point[0], point[1])
+        shape.closePath()
+        this.shapeMesh.geometry = new THREE.ShapeGeometry(shape)
+        this.shapeMesh.visible = true
+      } else {
+        this.shapeMesh.geometry = new THREE.BufferGeometry()
+        this.shapeMesh.visible = false
+      }
+    }
+    this.shapeMesh.visible = volumeMode && isSamplerClosed(sampler) && curvePoints.length > 2
 
     const localSampler: SamplerState = {
       ...sampler,
@@ -639,10 +911,15 @@ export class ParametricWorkspaceScene {
       label.visible = index < samplePoints.length
     })
 
-    if (gamutSlices !== this.gamutSlices) this.updateGamutSlices(gamutSlices)
-    this.updateCorrectionVectors(correctionVectors)
+    if (!volumeMode && gamutSlices !== this.gamutSlices) this.updateGamutSlices(gamutSlices)
+    if (volumeMode) {
+      this.correctionLines.geometry.setDrawRange(0, 0)
+      this.correctionVectorCount = 0
+    } else {
+      this.updateCorrectionVectors(correctionVectors)
+    }
 
-    if (!this.transformDragging) this.applyTransform(sampler.transform)
+    if (!this.transformDragging && !this.volumeDrag) this.applyTransform(sampler.transform)
     if (this.hoveredMarker !== null) {
       if (this.hoveredMarker < this.markers.count) this.emitMarkerHover(this.hoveredMarker)
       else this.clearMarkerHover()
@@ -672,7 +949,7 @@ export class ParametricWorkspaceScene {
     if (this.selection) {
       this.selectionHelper.box.min.fromArray(this.selection.min)
       this.selectionHelper.box.max.fromArray(this.selection.max)
-      this.selectionHelper.visible = true
+      this.selectionHelper.visible = this.sampler?.field !== 'volume'
     } else {
       this.selectionHelper.visible = false
     }
@@ -683,8 +960,12 @@ export class ParametricWorkspaceScene {
     if (this.disposed || this.contextLost) return
     const frameBounds =
       bounds ??
-      this.selection ??
-      (this.sampler ? getSamplerBounds(this.sampler) : defaultFrameBounds)
+      (this.sampler?.field === 'volume'
+        ? {
+            min: [-VOLUME_HALF_WIDTH, -VOLUME_HALF_HEIGHT, -VOLUME_HALF_DEPTH] as Vec3,
+            max: [VOLUME_HALF_WIDTH, VOLUME_HALF_HEIGHT, VOLUME_HALF_DEPTH] as Vec3,
+          }
+        : (this.selection ?? (this.sampler ? getSamplerBounds(this.sampler) : defaultFrameBounds)))
     const center: Vec3 = [
       (frameBounds.min[0] + frameBounds.max[0]) / 2,
       (frameBounds.min[1] + frameBounds.max[1]) / 2,
@@ -714,6 +995,9 @@ export class ParametricWorkspaceScene {
       disposed: this.disposed,
       markerCount: this.markers.count,
       samplerKind: this.sampler?.kind ?? null,
+      samplerField: this.sampler?.field ?? null,
+      volumeVisible: this.volumeField.group.visible,
+      directDragging: this.volumeDrag !== null,
       gamutSliceCount: this.gamutSliceCount,
       correctionVectorCount: this.correctionVectorCount,
       pixelRatio: this.renderer.getPixelRatio(),
@@ -740,7 +1024,10 @@ export class ParametricWorkspaceScene {
       this.onContextRestored,
       false,
     )
+    this.renderer.domElement.removeEventListener('pointerdown', this.onPointerDown, true)
     this.renderer.domElement.removeEventListener('pointermove', this.onPointerMove, false)
+    this.renderer.domElement.removeEventListener('pointerup', this.onPointerUp, true)
+    this.renderer.domElement.removeEventListener('pointercancel', this.onPointerUp, true)
     this.renderer.domElement.removeEventListener('pointerleave', this.onPointerLeave, false)
     document.removeEventListener('visibilitychange', this.onVisibilityChange, false)
 
@@ -773,6 +1060,7 @@ export class ParametricWorkspaceScene {
     })
 
     this.listeners.clear()
+    this.volumeField.dispose()
     this.renderer.dispose()
     this.renderer.domElement.remove()
   }

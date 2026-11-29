@@ -112,6 +112,20 @@ describe('sampler presets', () => {
     expect(normalized?.sampling.phase).toBeCloseTo(0.2)
   })
 
+  it('defaults new samplers to the volume and preserves the selected field', () => {
+    expect(createSamplerState('ring').field).toBe('volume')
+    const sampler = createSamplerState('ring', { field: 'graph' })
+    expect(normalizeSamplerState(JSON.parse(JSON.stringify(sampler)))).toEqual(sampler)
+  })
+
+  it('treats missing fields as graph mode and legacy plane fields as volume mode', () => {
+    const sampler = createSamplerState('ring', { field: 'graph' })
+    const legacy = { ...sampler, field: undefined }
+    expect(normalizeSamplerState(legacy)?.field).toBe('graph')
+    expect(normalizeSamplerState({ ...sampler, field: 'plane' })?.field).toBe('volume')
+    expect(normalizeSamplerState({ ...sampler, field: 'surface' })).toBeNull()
+  })
+
   it('preserves the selected coordinate space through creation and normalization', () => {
     const sampler = createSamplerState('ring', { space: 'oklch' })
     expect(sampler.space).toBe('oklch')

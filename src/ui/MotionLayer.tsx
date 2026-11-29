@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
+import { paletteIndexForSeed } from '../core/motion'
 import type { PlateColor } from '../core/types'
 import { usePrefersReducedMotion } from './usePrefersReducedMotion'
 
@@ -8,6 +9,7 @@ interface MotionLayerProps {
 }
 
 const MAX_PARTICLES = 180
+const FALLBACK_COLOUR = new THREE.Color('#f7f4ee')
 
 export function MotionLayer({ colors }: MotionLayerProps) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -41,6 +43,7 @@ export function MotionLayer({ colors }: MotionLayerProps) {
 
     const positions = new Float32Array(MAX_PARTICLES * 3)
     const colourValues = new Float32Array(MAX_PARTICLES * 3)
+    const colourSeeds = new Float32Array(MAX_PARTICLES)
     const velocities = new Float32Array(MAX_PARTICLES * 3)
     const lives = new Float32Array(MAX_PARTICLES)
     const maxLives = new Float32Array(MAX_PARTICLES)
@@ -81,7 +84,7 @@ export function MotionLayer({ colors }: MotionLayerProps) {
     }
 
     const spawn = (x: number, y: number, count: number, force: number) => {
-      const palette = paletteRef.current.length ? paletteRef.current : [new THREE.Color('#d7ff5f')]
+      const palette = paletteRef.current
       for (let particle = 0; particle < count; particle += 1) {
         let slot = -1
         for (let attempt = 0; attempt < MAX_PARTICLES; attempt += 1) {
@@ -102,7 +105,10 @@ export function MotionLayer({ colors }: MotionLayerProps) {
         velocities[offset] = Math.cos(angle) * speed
         velocities[offset + 1] = Math.sin(angle) * speed
         velocities[offset + 2] = 0
-        const colour = palette[Math.floor(Math.random() * palette.length)]
+        colourSeeds[slot] = Math.random()
+        const colour = palette.length
+          ? palette[paletteIndexForSeed(colourSeeds[slot], palette.length)]
+          : FALLBACK_COLOUR
         colourValues[offset] = colour.r
         colourValues[offset + 1] = colour.g
         colourValues[offset + 2] = colour.b
@@ -119,6 +125,7 @@ export function MotionLayer({ colors }: MotionLayerProps) {
       if (hidden) return
       const delta = Math.min(0.05, (now - previous) / 1000)
       previous = now
+      const palette = paletteRef.current
       let active = false
 
       for (let index = 0; index < MAX_PARTICLES; index += 1) {
@@ -136,9 +143,12 @@ export function MotionLayer({ colors }: MotionLayerProps) {
         velocities[offset] *= 0.96
         velocities[offset + 1] *= 0.96
         const fade = Math.min(1, lives[index] / Math.min(0.18, maxLives[index]))
-        colourValues[offset] *= fade
-        colourValues[offset + 1] *= fade
-        colourValues[offset + 2] *= fade
+        const colour = palette.length
+          ? palette[paletteIndexForSeed(colourSeeds[index], palette.length)]
+          : FALLBACK_COLOUR
+        colourValues[offset] = colour.r * fade
+        colourValues[offset + 1] = colour.g * fade
+        colourValues[offset + 2] = colour.b * fade
       }
 
       geometry.attributes.position.needsUpdate = true

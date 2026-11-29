@@ -17,6 +17,7 @@ export type SamplerKind =
   | 'custom'
 
 export type SamplerSpace = 'oklab' | 'oklch'
+export type SamplerField = 'graph' | 'volume'
 export type SamplingDistribution = 'arc-length' | 'uniform-t'
 export type GamutPolicy = 'css' | 'clip'
 export type OklchTuple = [number, number, number]
@@ -39,6 +40,7 @@ export interface SamplerTransform {
 
 export interface SamplerState {
   kind: SamplerKind
+  field: SamplerField
   space: SamplerSpace
   params: Record<string, number>
   transform: SamplerTransform
@@ -52,7 +54,7 @@ export interface SamplerState {
 }
 
 export interface PlateState {
-  schemaVersion: 2
+  schemaVersion: 4
   name: string
   workspace: WorkspaceMode
   mapping: MappingMode

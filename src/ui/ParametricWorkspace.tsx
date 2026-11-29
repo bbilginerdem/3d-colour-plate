@@ -8,6 +8,7 @@ import type {
   SamplerState,
   SamplerTransform,
 } from '../core/types'
+import type { VolumeRanges } from '../core/volume'
 import type { CameraPreset } from '../scene/cameraPresets'
 import {
   ParametricWorkspaceScene,
@@ -17,6 +18,7 @@ import {
 interface ParametricWorkspaceProps {
   sampler: SamplerState
   colors: PlateColor[]
+  ranges: VolumeRanges
   gamutSlices: GamutSlicePlane[]
   correctionVectors: CorrectionVector[]
   phase: number
@@ -43,6 +45,7 @@ interface MarkerHover {
 export function ParametricWorkspace({
   sampler,
   colors,
+  ranges,
   gamutSlices,
   correctionVectors,
   phase,
@@ -116,8 +119,8 @@ export function ParametricWorkspace({
   }, [])
 
   useEffect(() => {
-    sceneRef.current?.setSampler(sampler, colors, gamutSlices, correctionVectors)
-  }, [sampler, colors, gamutSlices, correctionVectors])
+    sceneRef.current?.setSampler(sampler, colors, ranges, gamutSlices, correctionVectors)
+  }, [sampler, colors, ranges, gamutSlices, correctionVectors])
 
   useEffect(() => {
     sceneRef.current?.setReducedMotion(reducedMotion)
@@ -140,7 +143,11 @@ export function ParametricWorkspace({
   return (
     <div className="parametric-workspace">
       <div className="parametric-toolbar">
-        <span className="mode-badge">OKLab · {sampler.kind}</span>
+        <span className="mode-badge">
+          {sampler.field === 'volume'
+            ? `Hue × Lightness × Chroma · ${sampler.kind}`
+            : `${sampler.space === 'oklab' ? 'OKLab' : 'OKLCH'} · ${sampler.kind}`}
+        </span>
         <fieldset className="camera-presets">
           <legend className="sr-only">Camera presets</legend>
           {(['iso', 'top', 'front'] as CameraPreset[]).map((preset) => (
@@ -228,7 +235,16 @@ export function ParametricWorkspace({
         {reducedMotion && <span className="reduced-motion-note">Reduced motion</span>}
       </div>
 
-      <div className="parametric-scene" ref={containerRef} data-testid="parametric-scene" />
+      <div className="parametric-scene" ref={containerRef} data-testid="parametric-scene">
+        {sampler.field === 'volume' && (
+          <div className="plane-overlay" aria-hidden="true">
+            <span className="plane-axis plane-axis-hue">Hue →</span>
+            <span className="plane-axis plane-axis-lightness">Lightness →</span>
+            <span className="plane-axis plane-axis-chroma">Chroma ↗</span>
+            <span className="plane-hint">Drag: move · Shift-drag: depth · Empty: orbit</span>
+          </div>
+        )}
+      </div>
 
       {hover && hoveredColor && (
         <div className="marker-tooltip" role="tooltip" style={{ left: tooltipX, top: tooltipY }}>

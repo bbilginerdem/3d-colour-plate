@@ -484,7 +484,7 @@ export default function App() {
                   ) : (
                     <>
                       <Box size={13} />
-                      3D graph
+                      3D workspace
                     </>
                   )}
                 </button>
@@ -621,11 +621,23 @@ export default function App() {
           <div className="stage-toolbar">
             <div>
               <span className="eyebrow">Live canvas</span>
-              <h2>{state.workspace === '2d' ? 'Spectral disc' : 'Parametric graph'}</h2>
+              <h2>
+                {state.workspace === '2d'
+                  ? 'Spectral disc'
+                  : state.sampler.field === 'volume'
+                    ? 'Colour volume'
+                    : 'Parametric graph'}
+              </h2>
             </div>
             <div className="stage-tools">
               <span className="mode-badge">
-                {state.workspace === '2d' ? 'OKLCH · Lightness' : `OKLab · ${state.sampler.kind}`}
+                {state.workspace === '2d'
+                  ? 'OKLCH · Lightness'
+                  : state.sampler.field === 'volume'
+                    ? 'Hue × Lightness × Chroma'
+                    : `${
+                        state.sampler.space === 'oklab' ? 'OKLab' : 'OKLCH'
+                      } · ${state.sampler.kind}`}
               </span>
             </div>
           </div>
@@ -835,8 +847,12 @@ export default function App() {
                         </div>
                         <strong>{plate.name}</strong>
                         <small>
-                          {plate.workspace === '2d' ? '2D disc' : '3D graph'} · {plate.colorCount}{' '}
-                          colours
+                          {plate.workspace === '2d'
+                            ? '2D disc'
+                            : plate.sampler.field === 'volume'
+                              ? '3D volume'
+                              : '3D graph'}{' '}
+                          · {plate.colorCount} colours
                         </small>
                       </button>
                       <button

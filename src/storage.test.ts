@@ -61,10 +61,10 @@ afterEach(() => {
 })
 
 describe('share encoding', () => {
-  it('round-trips v2 state through deflate and a version prefix', async () => {
+  it('round-trips v4 state through deflate and a version prefix', async () => {
     const state = createDefaultPlate({ workspace: '3d' })
     const encoded = await encodeShareState(state)
-    expect(encoded.startsWith('v2.')).toBe(true)
+    expect(encoded.startsWith('v4.')).toBe(true)
     expect(await decodeShareState(encoded)).toEqual(state)
   })
 
@@ -83,28 +83,68 @@ describe('share encoding', () => {
 })
 
 describe('legacy persistence and project files', () => {
-  it('loads old localStorage into PlateState v2', async () => {
+  it('loads old localStorage into PlateState v4 graph mode', async () => {
     const { values } = installBrowserStub()
     values.set('kromaweft.current.v1', JSON.stringify(legacyState))
     const state = await loadInitialPlate()
-    expect(state.schemaVersion).toBe(2)
+    expect(state.schemaVersion).toBe(4)
     expect(state.sampler.kind).toBe('ring')
+    expect(state.sampler.field).toBe('graph')
     expect(state.name).toBe('Legacy local plate')
   })
 
-  it('loads a new deflated share URL into PlateState v2', async () => {
-    const state = createDefaultPlate({ workspace: '3d', name: 'Shared v2' })
+  it('loads a new deflated share URL into PlateState v4', async () => {
+    const state = createDefaultPlate({ workspace: '3d', name: 'Shared v4' })
     const encoded = await encodeShareState(state)
     installBrowserStub(`?plate=${encoded}`)
     const loaded = await loadInitialPlate()
+    expect(loaded.name).toBe('Shared v4')
+    expect(loaded.schemaVersion).toBe(4)
+    expect(loaded.sampler.field).toBe('volume')
+  })
+
+  it('loads legacy v3 plane share URLs as volume mode', async () => {
+    const state = createDefaultPlate({ workspace: '3d', name: 'Shared v3' })
+    const legacyV3 = {
+      ...state,
+      schemaVersion: 3,
+      sampler: { ...state.sampler, field: 'plane' },
+    }
+    const encoded = (await encodeShareState(JSON.parse(JSON.stringify(legacyV3)))).replace(
+      /^v4\./,
+      'v3.',
+    )
+    installBrowserStub(`?plate=${encoded}`)
+    const loaded = await loadInitialPlate()
+    expect(loaded.name).toBe('Shared v3')
+    expect(loaded.schemaVersion).toBe(4)
+    expect(loaded.sampler.field).toBe('volume')
+  })
+
+  it('loads legacy v2 share URLs and preserves graph mode', async () => {
+    const state = createDefaultPlate({ workspace: '3d', name: 'Shared v2' })
+    const legacyV2 = {
+      ...state,
+      schemaVersion: 2,
+      sampler: { ...state.sampler, field: undefined },
+    }
+    const encoded = (await encodeShareState(JSON.parse(JSON.stringify(legacyV2)))).replace(
+      /^v4\./,
+      'v2.',
+    )
+    installBrowserStub(`?plate=${encoded}`)
+    const loaded = await loadInitialPlate()
     expect(loaded.name).toBe('Shared v2')
-    expect(loaded.schemaVersion).toBe(2)
+    expect(loaded.schemaVersion).toBe(4)
+    expect(loaded.sampler.field).toBe('graph')
+    expect(JSON.stringify(legacyV2)).not.toContain('"field"')
   })
 
   it('migrates old project-file JSON', () => {
     const state = parseProjectFile(JSON.stringify(legacyState))
-    expect(state?.schemaVersion).toBe(2)
+    expect(state?.schemaVersion).toBe(4)
     expect(state?.sampler.kind).toBe('ring')
+    expect(state?.sampler.field).toBe('graph')
     expect(parseProjectFile('{bad json')).toBeNull()
   })
 
@@ -130,6 +170,7 @@ describe('legacy persistence and project files', () => {
     values.set('kromaweft.library.v1', JSON.stringify([legacyState, { version: 99 }]))
     const library = loadLibrary()
     expect(library).toHaveLength(1)
-    expect(library[0].schemaVersion).toBe(2)
+    expect(library[0].schemaVersion).toBe(4)
+    expect(library[0].sampler.field).toBe('graph')
   })
 })

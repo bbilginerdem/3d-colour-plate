@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { advancePhase, motionSpeeds, normalizeMotionSpeed, normalizePhase } from './motion'
+import {
+  advancePhase,
+  motionSpeeds,
+  normalizeMotionSpeed,
+  normalizePhase,
+  paletteIndexForSeed,
+} from './motion'
 
 describe('motion helpers', () => {
   it('normalizes and wraps phase values', () => {
@@ -25,5 +31,14 @@ describe('motion helpers', () => {
     expect(normalizeMotionSpeed(9)).toBe(2)
     expect(normalizeMotionSpeed(Number.NaN)).toBe(1)
     expect(motionSpeeds).toEqual([0.25, 0.5, 1, 2])
+  })
+
+  it('maps stable particle seeds into the current palette size', () => {
+    expect(paletteIndexForSeed(0, 5)).toBe(0)
+    expect(paletteIndexForSeed(0.2, 5)).toBe(1)
+    expect(paletteIndexForSeed(0.99, 5)).toBe(4)
+    expect(paletteIndexForSeed(0.6, 3)).toBe(1)
+    expect(paletteIndexForSeed(Number.NaN, 5)).toBe(0)
+    expect(paletteIndexForSeed(0.5, 0)).toBe(0)
   })
 })

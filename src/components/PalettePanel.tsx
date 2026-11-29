@@ -1,5 +1,4 @@
 import { AlertTriangle } from 'lucide-react'
-import { textColorFor } from '../core/color'
 import { roleNames } from '../core/plate'
 import type { ColourRole, PlateColor } from '../core/types'
 
@@ -13,13 +12,7 @@ export function PalettePanel({ colors, onRoleChange }: PalettePanelProps) {
     <div className="palette-panel">
       {colors.map((color, index) => (
         <div className="colour-card" key={color.id}>
-          <div
-            className="colour-swatch"
-            style={{
-              background: color.hex,
-              color: textColorFor(color.oklch[0]),
-            }}
-          >
+          <div className="colour-swatch" style={{ background: color.hex }}>
             <span>{String(index + 1).padStart(2, '0')}</span>
           </div>
           <div className="colour-card-body">

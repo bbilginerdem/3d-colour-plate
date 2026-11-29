@@ -37,6 +37,7 @@ export function Workspace3D({
   stateRef.current = state
 
   const gamutSlices = useMemo(() => {
+    if (state.sampler.field === 'volume') return []
     const fieldState = createDefaultPlate({
       workspace: '3d',
       hue: state.hue,
@@ -49,6 +50,7 @@ export function Workspace3D({
     })
     return generateGamutSlices(fieldState, 12)
   }, [
+    state.sampler.field,
     state.sampler.kind,
     state.sampler.space,
     state.sampler.params,
@@ -56,7 +58,10 @@ export function Workspace3D({
     state.chroma,
     state.lightness,
   ])
-  const correctionVectors = useMemo(() => generateCorrectionVectors(state, colors), [state, colors])
+  const correctionVectors = useMemo(
+    () => (state.sampler.field === 'volume' ? [] : generateCorrectionVectors(state, colors)),
+    [state, colors],
+  )
 
   useEffect(() => {
     if (reducedMotion) setPlaying(false)
@@ -99,6 +104,7 @@ export function Workspace3D({
     <ParametricWorkspace
       sampler={state.sampler}
       colors={colors}
+      ranges={state}
       gamutSlices={gamutSlices}
       correctionVectors={correctionVectors}
       phase={state.sampler.sampling.phase}

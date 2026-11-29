@@ -6,8 +6,8 @@ Kromaweft is a local-first colour-plate studio. It turns a colour field into a r
 
 ### Core workflow
 
-1. Choose the **2D spectral wheel** or the **3D parametric graph**.
-2. In 3D, choose one of nine parametric sampler presets and adjust its parameters or transform.
+1. Choose the **2D spectral wheel** or the **3D workspace**.
+2. In 3D, choose the **colour volume** or **parametric graph**, then pick a sampler shape and adjust its parameters or transform.
 3. Move the sampling geometry to discover colours.
 4. Adjust hue, chroma, lightness, colour count, symmetry, background, and legend options.
 5. Review the generated swatches, HEX/OKLCH values, and editable colour roles.
@@ -22,7 +22,20 @@ Kromaweft is a local-first colour-plate studio. It turns a colour field into a r
 - Hue, chroma, and lightness controls reshape the underlying field and generated palette.
 - The canvas field and generated swatches use the same OKLCH sampling function, so an anchor represents the colour shown beneath it.
 
-### 3D parametric graph
+### 3D workspace
+
+#### Colour volume
+
+- Displays a true 3D colour space: X is hue, Y is lightness, and Z is chroma.
+- Fills the volume with transparent chroma slices and a 3D bounding box inside the original XYZ graph.
+- Keeps the labelled axes, grid, origin, and familiar Iso/Top/Front camera design visible.
+- Drags a closed rigid shape through all three dimensions; its samples generate the palette.
+- Uses camera-facing direct dragging plus Shift-drag for guaranteed back/forward depth, alongside the full transform gizmo and numeric X/Y/Z controls.
+- Uses empty-space orbit plus Iso, Top, Front, and Frame camera controls.
+- Hides graph-only gamut slices and correction vectors while volume mode is active.
+- Preserves the parametric graph as an optional mode.
+
+#### Parametric graph
 
 - Displays labelled OKLab axes, unit ticks, a grid, and an origin marker.
 - Includes nine presets: Complement Line, Analogous Arc, Triad Triangle, Tetrad Ring, Polygon, Star, Tint Helix, Lissajous, and Rose.
@@ -77,8 +90,8 @@ Kromaweft is a local-first colour-plate studio. It turns a colour field into a r
 
 ### Sharing and export
 
-- Share links compress the complete PlateState v2 with deflate, encode it as base64url, and prefix it with `v2.`.
-- Legacy uncompressed v1 share links remain readable and migrate automatically.
+- Share links compress the complete PlateState v4 with deflate, encode it as base64url, and prefix it with `v4.`.
+- Legacy deflated v3/v2 and uncompressed v1 share links remain readable and migrate automatically.
 - Project files provide portable backup and cross-browser transfer.
 - PNG export defaults to 2400×2400.
 - SVG export preserves editable geometry and text.
@@ -154,13 +167,15 @@ src/
   core/
     color.ts             OKLCH conversion, gamut mapping, and role suggestions
     history.ts           Pure transactional undo/redo helpers
-    migrate.ts           PlateState v1 → v2 migration and validation
+    migrate.ts           PlateState v1–v3 → v4 migration and validation
+    volume.ts            Hue/lightness/chroma volume sampling and 3D constraints
     plate.ts             Plate state, palette generation, presets, and randomisation
     presets.ts           Nine parametric sampler presets and intent descriptions
     sampler.ts           Parametric curves, transforms, and arc-length sampling
     types.ts             Shared pure TypeScript models
   scene/
-    ParametricWorkspaceScene.ts  Three.js graph, sampler, markers, gizmo, and lifecycle
+    ColourVolumeField.ts Transparent chroma-slice volume and bounding box
+    ParametricWorkspaceScene.ts  Three.js graph/volume, sampler, dragging, gizmo, and lifecycle
     RenderScheduler.ts    Coalesced on-demand animation-frame scheduler
     cameraPresets.ts      Camera preset and framing maths
   ui/
@@ -243,7 +258,8 @@ Clear the two `kromaweft.*` keys in browser DevTools → Application → Local S
 
 ## Architecture and data flow
 
-- `PlateState` schema version 2 is the single source of truth for geometry, ranges, palette count, roles, background, and legend settings.
+- `PlateState` schema version 4 is the single source of truth for geometry, field mode, ranges, palette count, roles, background, and legend settings.
+- `core/volume.ts` samples the hue/lightness/chroma volume and constrains rigid shapes in 3D.
 - `core/plate.ts` samples the active colour field and produces the palette.
 - `core/sampler.ts` generates deterministic parametric curves and uses a 512-segment arc-length lookup.
 - `core/gamut.ts` classifies raw colours, builds centroid slice planes, and calculates raw-to-mapped correction vectors.
@@ -252,9 +268,10 @@ Clear the two `kromaweft.*` keys in browser DevTools → Application → Local S
 - `core/color.ts` converts OKLCH to sRGB, maps out-of-gamut colours, and suggests roles.
 - The 2D editor combines a Canvas colour field with an SVG interaction overlay.
 - `scene/ParametricWorkspaceScene.ts` owns every Three.js object and exposes subscribe/update methods to React.
-- TransformControls drags emit transient transforms; React updates are throttled to animation frames and committed as one history entry.
+- `scene/ColourVolumeField.ts` renders transparent chroma slices with the documented GLSL field-shader exception; palette generation remains authoritative in `core/color.ts`.
+- Direct shape drags and TransformControls drags emit transient transforms; React updates are throttled to animation frames and committed as one history entry.
 - `exportPlate.ts` builds an SVG string, then rasterises it through an Image and Canvas for PNG export.
-- `storage.ts` handles v1/v2 migration, local persistence, deflate share URLs, and project-file validation.
+- `storage.ts` handles v1/v2/v3/v4 migration, local persistence, deflate share URLs, and project-file validation.
 
 All colour generation, rendering, saving, and exporting happens in the browser. There is no application backend.
 
@@ -287,7 +304,7 @@ All colour generation, rendering, saving, and exporting happens in the browser. 
 ### Browser APIs
 
 - Canvas 2D for the 2D colour wheel and PNG rasterisation
-- WebGL through Three.js for the 3D parametric graph
+- WebGL through Three.js for the 3D colour plane and parametric graph
 - SVG for vector plates and 2D interaction handles
 - Pointer Events for dragging, gizmo interaction, and camera controls
 - `CompressionStream` / `DecompressionStream` for share-link deflate encoding

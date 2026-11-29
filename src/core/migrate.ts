@@ -1,6 +1,7 @@
 import { clamp } from './color'
 import { createSamplerState, normalizeSamplerState } from './sampler'
 import type { ColourCount, ColourRole, NumericRange, PlateState, Point2, Vec3 } from './types'
+import { constrainSamplerToVolume } from './volume'
 
 const colourCounts: ColourCount[] = [3, 5, 7, 9]
 const validRoles = new Set<ColourRole>([
@@ -61,6 +62,7 @@ export function migrateV1Ellipse(handles: Vec3[], count: ColourCount) {
       0,
     ) / handles.length
   return createSamplerState('ring', {
+    field: 'graph',
     params: { radius: Math.max(0.1, radius) },
     transform: {
       position: center,
@@ -75,11 +77,15 @@ export function migratePlateState(value: unknown): PlateState | null {
   if (!value || typeof value !== 'object') return null
   const candidate = value as Record<string, unknown>
   const schemaVersion =
-    candidate.schemaVersion === 2 || candidate.version === 2
-      ? 2
-      : candidate.schemaVersion === 1 || candidate.version === 1
-        ? 1
-        : null
+    candidate.schemaVersion === 4 || candidate.version === 4
+      ? 4
+      : candidate.schemaVersion === 3 || candidate.version === 3
+        ? 3
+        : candidate.schemaVersion === 2 || candidate.version === 2
+          ? 2
+          : candidate.schemaVersion === 1 || candidate.version === 1
+            ? 1
+            : null
   if (!schemaVersion) return null
 
   if (
@@ -97,7 +103,7 @@ export function migratePlateState(value: unknown): PlateState | null {
     ? (candidate.colorCount as ColourCount)
     : 5
   let sampler = null
-  if (schemaVersion === 2) {
+  if (schemaVersion >= 2) {
     sampler = normalizeSamplerState(candidate.sampler)
   } else if (
     Array.isArray(candidate.handles3d) &&
@@ -110,6 +116,7 @@ export function migratePlateState(value: unknown): PlateState | null {
     )
   }
   if (!sampler) return null
+  if (sampler.field === 'volume') sampler.transform = constrainSamplerToVolume(sampler)
   sampler.sampling.count = colorCount
 
   const roles =
@@ -120,7 +127,7 @@ export function migratePlateState(value: unknown): PlateState | null {
       : []
 
   return {
-    schemaVersion: 2,
+    schemaVersion: 4,
     name: typeof candidate.name === 'string' ? candidate.name.slice(0, 80) : 'Untitled plate',
     workspace: candidate.workspace === '3d' ? '3d' : '2d',
     mapping: 'lightness',

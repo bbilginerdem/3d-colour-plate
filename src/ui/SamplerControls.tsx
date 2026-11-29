@@ -8,6 +8,7 @@ import {
   samplingDistributions,
 } from '../core/sampler'
 import type { SamplerKind, SamplerState, SamplerTransform, Vec3 } from '../core/types'
+import { constrainSamplerToVolume } from '../core/volume'
 import { FormulaControls } from './FormulaControls'
 
 interface SamplerControlsProps {
@@ -82,10 +83,17 @@ function SamplerThumbnail({ kind }: { kind: SamplerKind }) {
 export function SamplerControls({ sampler, onChange }: SamplerControlsProps) {
   const selectedPreset = samplerPresets.find((preset) => preset.kind === sampler.kind)
   const definitions = samplerParamDefinitions[sampler.kind]
-  const updateTransform = (transform: SamplerTransform) => onChange({ ...sampler, transform })
+  const updateTransform = (transform: SamplerTransform) => {
+    const next = { ...sampler, transform }
+    onChange({
+      ...next,
+      transform: sampler.field === 'volume' ? constrainSamplerToVolume(next) : transform,
+    })
+  }
   const selectCustom = () =>
     onChange(
       createSamplerState('custom', {
+        field: sampler.field,
         space: sampler.space,
         formula: sampler.formula ?? defaultFormula,
         transform: sampler.transform,
@@ -93,16 +101,62 @@ export function SamplerControls({ sampler, onChange }: SamplerControlsProps) {
         gamutPolicy: sampler.gamutPolicy,
       }),
     )
+  const selectPreset = (kind: SamplerKind) => {
+    const preset = samplerPresets.find((item) => item.kind === kind)
+    if (!preset) return
+    const next = createSamplerState(preset.kind, {
+      ...preset.sampler,
+      field: sampler.field,
+      space: sampler.space,
+      sampling: {
+        ...preset.sampler.sampling,
+        count: sampler.sampling.count,
+      },
+    })
+    onChange({
+      ...next,
+      transform: sampler.field === 'volume' ? constrainSamplerToVolume(next) : next.transform,
+    })
+  }
 
   return (
     <section className="sampler-controls" aria-label="Sampler controls">
       <div className="sampler-section-heading">
         <div>
           <span className="eyebrow">Parametric sampler</span>
-          <h3>Shape library</h3>
+          <h2>Shape library</h2>
         </div>
         <Box size={15} />
       </div>
+
+      <fieldset className="field-mode">
+        <legend>3D field</legend>
+        <div className="segmented">
+          {(['volume', 'graph'] as const).map((field) => (
+            <button
+              type="button"
+              key={field}
+              className={sampler.field === field ? 'active' : ''}
+              aria-pressed={sampler.field === field}
+              onClick={() => {
+                const next = { ...sampler, field }
+                onChange({
+                  ...next,
+                  transform:
+                    field === 'volume' ? constrainSamplerToVolume(next) : sampler.transform,
+                })
+              }}
+            >
+              {field === 'volume' ? 'Colour volume' : 'Parametric graph'}
+            </button>
+          ))}
+        </div>
+        <small>
+          {sampler.field === 'volume'
+            ? 'X is hue, Y is lightness, and Z is chroma. Drag the rigid shape through the volume.'
+            : 'Explore sampler geometry in OKLab or OKLCH coordinate space.'}
+        </small>
+      </fieldset>
 
       <div className="sampler-preset-grid">
         {samplerPresets.map((preset) => (
@@ -110,17 +164,7 @@ export function SamplerControls({ sampler, onChange }: SamplerControlsProps) {
             type="button"
             key={preset.id}
             className={`sampler-preset ${sampler.kind === preset.kind ? 'active' : ''}`}
-            onClick={() =>
-              onChange(
-                createSamplerState(preset.kind, {
-                  ...preset.sampler,
-                  sampling: {
-                    ...preset.sampler.sampling,
-                    count: sampler.sampling.count,
-                  },
-                }),
-              )
-            }
+            onClick={() => selectPreset(preset.kind)}
             title={preset.description}
           >
             <SamplerThumbnail kind={preset.kind} />
@@ -145,18 +189,20 @@ export function SamplerControls({ sampler, onChange }: SamplerControlsProps) {
           <Sliders size={13} />
           <span>Parameters</span>
         </div>
-        <label className="select-control">
-          <span>Coordinate space</span>
-          <select
-            value={sampler.space}
-            onChange={(event) =>
-              onChange({ ...sampler, space: event.target.value as SamplerState['space'] })
-            }
-          >
-            <option value="oklab">OKLab — x=a, y=b, z=L</option>
-            <option value="oklch">OKLCH — x=C, y=h, z=L</option>
-          </select>
-        </label>
+        {sampler.field === 'graph' && (
+          <label className="select-control">
+            <span>Coordinate space</span>
+            <select
+              value={sampler.space}
+              onChange={(event) =>
+                onChange({ ...sampler, space: event.target.value as SamplerState['space'] })
+              }
+            >
+              <option value="oklab">OKLab — x=a, y=b, z=L</option>
+              <option value="oklch">OKLCH — x=C, y=h, z=L</option>
+            </select>
+          </label>
+        )}
         <fieldset className="gamut-policy">
           <legend>Gamut mapping</legend>
           <div className="segmented">

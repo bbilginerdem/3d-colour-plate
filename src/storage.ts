@@ -4,7 +4,8 @@ import type { PlateState } from './core/types'
 
 const CURRENT_KEY = 'kromaweft.current.v1'
 const LIBRARY_KEY = 'kromaweft.library.v1'
-const SHARE_PREFIX = 'v2.'
+const SHARE_PREFIX = 'v4.'
+const SHARE_PREFIXES = ['v4.', 'v3.', 'v2.']
 
 function bytesToBase64Url(bytes: Uint8Array) {
   let binary = ''
@@ -38,8 +39,9 @@ export async function encodeShareState(state: PlateState) {
 }
 
 export async function decodeShareState(value: string): Promise<unknown> {
-  if (!value.startsWith(SHARE_PREFIX)) return decodeLegacyState(value)
-  const compressed = base64UrlToBytes(value.slice(SHARE_PREFIX.length))
+  const prefix = SHARE_PREFIXES.find((candidate) => value.startsWith(candidate))
+  if (!prefix) return decodeLegacyState(value)
+  const compressed = base64UrlToBytes(value.slice(prefix.length))
   const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('deflate'))
   return JSON.parse(await new Response(stream).text()) as unknown
 }

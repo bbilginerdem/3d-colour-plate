@@ -32,7 +32,13 @@ export function PresetGallery({ onSelect }: PresetGalleryProps) {
               </div>
               <div className="preset-meta">
                 <strong>{preset.name}</strong>
-                <small>{preset.workspace === '2d' ? '2D disc' : '3D graph'}</small>
+                <small>
+                  {preset.workspace === '2d'
+                    ? '2D disc'
+                    : preset.sampler.field === 'volume'
+                      ? '3D volume'
+                      : '3D graph'}
+                </small>
               </div>
             </button>
           )

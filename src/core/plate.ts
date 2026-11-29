@@ -6,9 +6,11 @@ import type {
   PlateColor,
   PlateState,
   Point2,
+  SamplerState,
   Vec3,
   WorkspaceMode,
 } from './types'
+import { constrainSamplerToVolume, getVolumeSamplePoints, sampleVolumeOklch } from './volume'
 
 const defaultHandles2d: Point2[] = [
   { x: 0.74, y: 0 },
@@ -19,7 +21,7 @@ const defaultHandles2d: Point2[] = [
 
 export function createDefaultPlate(overrides: Partial<PlateState> = {}): PlateState {
   return {
-    schemaVersion: 2,
+    schemaVersion: 4,
     name: 'Untitled plate',
     workspace: '2d',
     mapping: 'lightness',
@@ -70,20 +72,7 @@ export function sampleDiscOklch(
   ]
 }
 
-export function samplePlaneOklch(
-  state: PlateState,
-  x: number,
-  y: number,
-): [number, number, number] {
-  const horizontal = clamp((x + 1) / 2, 0, 1)
-  const vertical = clamp((y + 1) / 2, 0, 1)
-  const chromaAmount = 0.42 + Math.sin(vertical * Math.PI) * 0.58
-  return [
-    lerp(state.lightness.min, state.lightness.max, vertical),
-    lerp(state.chroma.min, state.chroma.max, chromaAmount),
-    normalizeHue(lerp(state.hue.min, state.hue.max, horizontal)),
-  ]
-}
+export { sampleVolumeOklch }
 
 export function sampleSamplerPoint(state: PlateState, point: Vec3): [number, number, number] {
   const vertical = clamp((point[2] + 1) / 2, 0, 1)
@@ -114,10 +103,14 @@ export function generatePalette(state: PlateState): PlateColor[] {
           )
           return mapOklchColor(oklch, gamutPolicy)
         })
-      : getSamplerSamplePoints(state.sampler).map((point) => {
-          const oklch = sampleSamplerPoint(state, point)
-          return mapOklchColor(oklch, gamutPolicy)
-        })
+      : state.sampler.field === 'volume'
+        ? getVolumeSamplePoints(state).map((point) =>
+            mapOklchColor(sampleVolumeOklch(state, point[0], point[1], point[2]), gamutPolicy),
+          )
+        : getSamplerSamplePoints(state.sampler).map((point) => {
+            const oklch = sampleSamplerPoint(state, point)
+            return mapOklchColor(oklch, gamutPolicy)
+          })
 
   const generated = assignRoles(raw)
   if (state.roles.length === generated.length) {
@@ -136,6 +129,31 @@ export function randomizePlate(state: PlateState): PlateState {
   const jitter = (value: number, amount: number) =>
     clamp(value + (Math.random() - 0.5) * amount, -0.92, 0.92)
 
+  const sampler: SamplerState =
+    state.workspace === '3d'
+      ? {
+          ...state.sampler,
+          transform: {
+            ...state.sampler.transform,
+            position: [
+              jitter(state.sampler.transform.position[0], 0.4),
+              jitter(state.sampler.transform.position[1], 0.4),
+              jitter(state.sampler.transform.position[2], 0.4),
+            ],
+            rotation: [
+              state.sampler.transform.rotation[0] + (Math.random() - 0.5) * 35,
+              state.sampler.transform.rotation[1] + (Math.random() - 0.5) * 35,
+              state.sampler.transform.rotation[2] + (Math.random() - 0.5) * 50,
+            ],
+          },
+          sampling: {
+            ...state.sampler.sampling,
+            phase: Math.random(),
+          },
+        }
+      : state.sampler
+  if (sampler.field === 'volume') sampler.transform = constrainSamplerToVolume(sampler)
+
   return {
     ...state,
     name: `${state.name} variation`,
@@ -146,29 +164,7 @@ export function randomizePlate(state: PlateState): PlateState {
       x: jitter(point.x, 0.35),
       y: jitter(point.y, 0.35),
     })),
-    sampler:
-      state.workspace === '3d'
-        ? {
-            ...state.sampler,
-            transform: {
-              ...state.sampler.transform,
-              position: [
-                jitter(state.sampler.transform.position[0], 0.4),
-                jitter(state.sampler.transform.position[1], 0.4),
-                jitter(state.sampler.transform.position[2], 0.4),
-              ],
-              rotation: [
-                state.sampler.transform.rotation[0] + (Math.random() - 0.5) * 35,
-                state.sampler.transform.rotation[1] + (Math.random() - 0.5) * 35,
-                state.sampler.transform.rotation[2] + (Math.random() - 0.5) * 50,
-              ],
-            },
-            sampling: {
-              ...state.sampler.sampling,
-              phase: Math.random(),
-            },
-          }
-        : state.sampler,
+    sampler,
     roles: [],
   }
 }
