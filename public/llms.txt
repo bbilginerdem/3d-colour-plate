@@ -1,0 +1,13 @@
+# Kromaweft
+
+> Kromaweft is a local-first colour-plate studio. It turns an OKLCH colour field into a reusable palette by moving constrained sampling geometry across a 2D spectral wheel or a 3D hue/lightness/chroma volume. Everything runs in the browser; there is no backend and no account.
+
+## App
+
+- [Colour plate studio](/): The interactive editor. Shape the colour field, review the generated palette and roles, preview it in a sample interface, and export PNG, SVG, Shadcn/Tailwind CSS tokens, or DESIGN.md.
+- [Web app manifest](/manifest.webmanifest): Installable PWA metadata.
+
+## Notes for agents
+
+- Plates are encoded in share links as `?plate=v4.<deflate+base64url JSON>`; no server stores them.
+- Saved plates and autosave live in the visitor's `localStorage` only.

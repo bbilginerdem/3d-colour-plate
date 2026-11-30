@@ -68,6 +68,9 @@ Kromaweft is a local-first colour-plate studio. It turns a colour field into a r
 - Render tessellation is reduced without changing the 512-segment sampling lookup.
 - Device pixel ratio remains capped at 2.
 - Scene rendering is on-demand and explicitly pauses while the tab is hidden.
+- The autosaved plate is restored synchronously on first render; only share links show a brief loading state while they are decompressed.
+- Three.js ships in its own lazily loaded `three` chunk, kept off the critical path of the 2D editor (the service worker still precaches it in the background for offline use).
+- Static preset and use-case palettes are generated once, not on every edit.
 
 ### Palette and preview
 
@@ -134,16 +137,18 @@ http://localhost:5173
 To bind only to your machine:
 
 ```bash
-pnpm run dev -- --host 127.0.0.1
+pnpm run dev --host 127.0.0.1
 ```
 
 To use a different port:
 
 ```bash
-pnpm run dev -- --port 5174
+pnpm run dev --port 5174
 ```
 
 The development server hot-reloads source changes.
+
+pnpm forwards extra flags to Vite directly; do not add `--` before them (with pnpm, `--` is passed through to Vite, which then ignores the flags that follow).
 
 ## Available scripts
 
@@ -166,26 +171,38 @@ For production/PWA testing, prefer `pnpm run build` followed by `pnpm run previe
 src/
   core/
     color.ts             OKLCH conversion, gamut mapping, and role suggestions
+    formula.ts           Whitelisted formula parser and evaluator for custom samplers
+    gamut.ts             Gamut classification, slice planes, and correction vectors
     history.ts           Pure transactional undo/redo helpers
     migrate.ts           PlateState v1–v3 → v4 migration and validation
+    motion.ts            Deterministic phase advancement and speed normalisation
     volume.ts            Hue/lightness/chroma volume sampling and 3D constraints
     plate.ts             Plate state, palette generation, presets, and randomisation
     presets.ts           Nine parametric sampler presets and intent descriptions
     sampler.ts           Parametric curves, transforms, and arc-length sampling
+    theme.ts             Shadcn/Tailwind token and DESIGN.md generation
     types.ts             Shared pure TypeScript models
+    useCases.ts          Designer use-case starter plates
   scene/
     ColourVolumeField.ts Transparent chroma-slice volume and bounding box
     ParametricWorkspaceScene.ts  Three.js graph/volume, sampler, dragging, gizmo, and lifecycle
     RenderScheduler.ts    Coalesced on-demand animation-frame scheduler
     cameraPresets.ts      Camera preset and framing maths
   ui/
+    FormulaControls.tsx   Custom-formula editor with inline validation
+    MotionLayer.tsx       Ambient palette particles (loaded after first interaction)
     ParametricWorkspace.tsx  React shell for the imperative 3D scene
     SamplerControls.tsx   Preset, parameter, transform, and sampling controls
+    Workspace3D.tsx       Lazy 3D entry: gamut overlays and motion playback
+    useModalDialog.ts     Shared dialog focus trap, Escape, and focus restore
+    usePrefersReducedMotion.ts  Reduced-motion media-query hook
   components/
     AppPreview.tsx       Sample app interface using the active palette
     DiscEditor.tsx       2D full-spectrum colour wheel and anchor interaction
     PalettePanel.tsx     Generated swatches, roles, and colour values
     PresetGallery.tsx    Editable starter plates
+    PreviewModal.tsx     Expanded desktop/mobile palette preview
+    UseCaseGallery.tsx   Designer use-case cards
   App.tsx                Workspace layout, controls, history, library, and exports
   exportPlate.ts         SVG and PNG plate generation
   storage.ts             Local persistence, compressed share URLs, and project files
@@ -193,6 +210,8 @@ src/
   usePlateHistory.ts     React undo/redo and drag transactions
 public/
   icon.svg               PWA/app icon
+  llms.txt               Plain-language site summary for AI agents
+  robots.txt             Crawler rules
 vite.config.ts           Vite, React, and PWA configuration
 biome.json              Biome formatting, linting, and import organisation
 ```
@@ -233,7 +252,7 @@ Service-worker behaviour is most reliable when testing the production build with
 Stop the dev server and force Vite to rebuild its dependency cache:
 
 ```bash
-pnpm run dev -- --force
+pnpm run dev --force
 ```
 
 Then hard-refresh the browser.
@@ -249,7 +268,7 @@ Then hard-refresh the browser.
 Run Vite on another port:
 
 ```bash
-pnpm run dev -- --port 5174
+pnpm run dev --port 5174
 ```
 
 ### Reset local prototype data
@@ -285,7 +304,7 @@ All colour generation, rendering, saving, and exporting happens in the browser. 
 | `react-dom`    | `^19.3.1`  | React rendering into the browser                                           |
 | `three`        | `^0.187.0` | WebGL graph, sampler curves, instanced markers, gizmo, and camera controls |
 | `colorjs.io`   | `^0.7.1`   | OKLCH colour conversion, sRGB output, and gamut mapping                    |
-| `lucide-react` | `^1.83.0`  | Interface icons                                                            |
+| `lucide-react` | `^1.84.0`  | Interface icons                                                            |
 
 ### Development dependencies
 
@@ -294,7 +313,7 @@ All colour generation, rendering, saving, and exporting happens in the browser. 
 | `vite`                 | `^8.4.0`   | Development server and production bundling                           |
 | `@vitejs/plugin-react` | `^6.3.0`   | React Fast Refresh and JSX transformation                            |
 | `vite-plugin-pwa`      | `^2.0.0`   | Web manifest and service-worker generation                           |
-| `typescript`           | `~5.9.3`   | Static type checking and build validation                            |
+| `typescript`           | `~7.0.2`   | Native (Go) compiler for type checking and build validation          |
 | `vitest`               | `^5.1.2`   | Unit tests for sampling, migration, history, storage, and scheduling |
 | `@biomejs/biome`       | `^2.6.9`   | Formatting, linting, and import organisation                         |
 | `@types/react`         | `^19.3.3`  | React TypeScript definitions                                         |

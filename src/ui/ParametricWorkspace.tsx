@@ -241,7 +241,10 @@ export function ParametricWorkspace({
             <span className="plane-axis plane-axis-hue">Hue →</span>
             <span className="plane-axis plane-axis-lightness">Lightness →</span>
             <span className="plane-axis plane-axis-chroma">Chroma ↗</span>
-            <span className="plane-hint">Drag: move · Shift-drag: depth · Empty: orbit</span>
+            <span className="plane-hint plane-hint-fine">
+              Drag: move · Shift-drag: depth · Empty: orbit
+            </span>
+            <span className="plane-hint plane-hint-touch">Drag shape: move · Empty: orbit</span>
           </div>
         )}
       </div>

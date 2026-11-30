@@ -24,6 +24,21 @@ function inlineStyles(): Plugin {
 }
 
 export default defineConfig({
+  build: {
+    // three.js is a single ~580 kB library chunk that only loads with the lazy 3D workspace.
+    chunkSizeWarningLimit: 650,
+    rolldownOptions: {
+      output: {
+        // Name the lazy chunk that carries three.js after it instead of whichever small
+        // module the bundler picked. Explicit split groups are avoided on purpose: they
+        // move React's jsx-runtime into an extra request on the critical path.
+        chunkFileNames: (chunk) =>
+          chunk.moduleIds.some((id) => /[\\/]node_modules[\\/]three[\\/]build[\\/]/.test(id))
+            ? 'assets/three-[hash].js'
+            : 'assets/[name]-[hash].js',
+      },
+    },
+  },
   plugins: [
     react(),
     inlineStyles(),

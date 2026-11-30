@@ -54,8 +54,17 @@ export function parseProjectFile(text: string): PlateState | null {
   }
 }
 
+function sharedPlateParam() {
+  return new URLSearchParams(window.location.search).get('plate')
+}
+
+/** True when the URL carries a share link that must be decoded asynchronously. */
+export function hasSharedPlate() {
+  return Boolean(sharedPlateParam())
+}
+
 export async function loadInitialPlate(): Promise<PlateState> {
-  const shared = new URLSearchParams(window.location.search).get('plate')
+  const shared = sharedPlateParam()
   if (shared) {
     try {
       const parsed = migratePlateState(await decodeShareState(shared))
@@ -66,6 +75,11 @@ export async function loadInitialPlate(): Promise<PlateState> {
     window.history.replaceState({}, '', window.location.pathname)
   }
 
+  return loadStoredPlate()
+}
+
+/** Synchronously reads the autosaved plate so the first render needs no loading state. */
+export function loadStoredPlate(): PlateState {
   try {
     const stored = window.localStorage.getItem(CURRENT_KEY)
     if (stored) {
