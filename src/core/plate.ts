@@ -1,4 +1,5 @@
 import { assignRoles, clamp, lerp, mapOklchColor, normalizeHue } from './color'
+import { createDisc2dHandles, getDisc2dSamplePoints, transformDisc2dHandles } from './disc2d'
 import { createSamplerState, getSamplerSamplePoints } from './sampler'
 import type {
   ColourCount,
@@ -12,16 +13,9 @@ import type {
 } from './types'
 import { constrainSamplerToVolume, getVolumeSamplePoints, sampleVolumeOklch } from './volume'
 
-const defaultHandles2d: Point2[] = [
-  { x: 0.74, y: 0 },
-  { x: 0, y: 0.74 },
-  { x: -0.74, y: 0 },
-  { x: 0, y: -0.74 },
-]
-
 export function createDefaultPlate(overrides: Partial<PlateState> = {}): PlateState {
   return {
-    schemaVersion: 4,
+    schemaVersion: 5,
     name: 'Untitled plate',
     workspace: '2d',
     mapping: 'lightness',
@@ -30,7 +24,8 @@ export function createDefaultPlate(overrides: Partial<PlateState> = {}): PlateSt
     chroma: { min: 0, max: 0.28 },
     lightness: { min: 0.32, max: 0.82 },
     symmetry: true,
-    handles2d: defaultHandles2d.map((point) => ({ ...point })),
+    shape2d: 'square',
+    handles2d: createDisc2dHandles('square'),
     sampler: createSamplerState('ring'),
     background: 'dark',
     showLegend: true,
@@ -41,20 +36,6 @@ export function createDefaultPlate(overrides: Partial<PlateState> = {}): PlateSt
 
 export function withWorkspace(state: PlateState, workspace: WorkspaceMode): PlateState {
   return { ...state, workspace }
-}
-
-function mixPoint2d(first: Point2, second: Point2, amount: number): Point2 {
-  return {
-    x: lerp(first.x, second.x, amount),
-    y: lerp(first.y, second.y, amount),
-  }
-}
-
-function sampleCyclic2d(points: Point2[], amount: number): Point2 {
-  const position = amount * points.length
-  const index = Math.floor(position) % points.length
-  const next = (index + 1) % points.length
-  return mixPoint2d(points[index], points[next], position - Math.floor(position))
 }
 
 export function sampleDiscOklch(
@@ -96,13 +77,9 @@ export function generatePalette(state: PlateState): PlateColor[] {
   const gamutPolicy = state.workspace === '2d' ? 'css' : state.sampler.gamutPolicy
   const raw =
     state.workspace === '2d'
-      ? Array.from({ length: state.colorCount }, (_, index) => {
-          const oklch = sampleDiscOklch(
-            state,
-            sampleCyclic2d(state.handles2d, index / state.colorCount),
-          )
-          return mapOklchColor(oklch, gamutPolicy)
-        })
+      ? getDisc2dSamplePoints(state.shape2d, state.handles2d, state.colorCount).map((point) =>
+          mapOklchColor(sampleDiscOklch(state, point), gamutPolicy),
+        )
       : state.sampler.field === 'volume'
         ? getVolumeSamplePoints(state).map((point) =>
             mapOklchColor(sampleVolumeOklch(state, point[0], point[1], point[2]), gamutPolicy),
@@ -160,10 +137,13 @@ export function randomizePlate(state: PlateState): PlateState {
     hue: { min: hueStart, max: hueStart + hueSpan },
     chroma: { min: 0.02 + Math.random() * 0.04, max: chromaMax },
     lightness: { min: lightnessMin, max: Math.max(lightnessMax, lightnessMin + 0.35) },
-    handles2d: state.handles2d.map((point) => ({
-      x: jitter(point.x, 0.35),
-      y: jitter(point.y, 0.35),
-    })),
+    // Rigid rotate + scale keeps the chosen 2D shape intact.
+    handles2d: transformDisc2dHandles(
+      state.handles2d,
+      Math.random() * Math.PI * 2,
+      (0.55 + Math.random() * 0.37) /
+        Math.max(0.08, ...state.handles2d.map((point) => Math.hypot(point.x, point.y))),
+    ),
     sampler,
     roles: [],
   }

@@ -1,3 +1,4 @@
+import { createDisc2dHandles } from './disc2d'
 import { createDefaultPlate } from './plate'
 import { createSamplerState } from './sampler'
 import type { PlateState } from './types'
@@ -32,9 +33,11 @@ export const paletteUseCases: PaletteUseCase[] = [
     category: 'Personal brand',
     description: 'Warm paper tones with a vivid counterpoint for case studies and announcements.',
     guidance:
-      'Use the triangle to separate primary and accent. Keep the background neutral and reserve the highest chroma for one focal element.',
+      'Use the triad triangle to separate primary and accent. Keep the background neutral and reserve the highest chroma for one focal element.',
     plate: createDefaultPlate({
       name: 'Editorial portfolio',
+      shape2d: 'triad',
+      handles2d: createDisc2dHandles('triad', Math.PI / 6),
       hue: { min: 15, max: 315 },
       chroma: { min: 0.02, max: 0.26 },
       lightness: { min: 0.28, max: 0.9 },
@@ -47,7 +50,7 @@ export const paletteUseCases: PaletteUseCase[] = [
     category: 'Conversion',
     description: 'A confident campaign palette with a strong CTA and quieter supporting colours.',
     guidance:
-      'Use the ring for even hue spacing, then reduce the chroma range until only the primary and accent feel loud.',
+      'Use the tetrad square for even hue spacing, then reduce the chroma range until only the primary and accent feel loud.',
     plate: createDefaultPlate({
       name: 'E-commerce launch',
       hue: { min: 330, max: 150 },

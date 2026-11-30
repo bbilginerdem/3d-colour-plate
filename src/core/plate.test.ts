@@ -20,7 +20,7 @@ describe('2D disc sampling', () => {
       { x: 0, y: -0.86 },
       { x: 0.43, y: 0.43 },
     ]
-    const state = createDefaultPlate({ handles2d: handles })
+    const state = createDefaultPlate({ shape2d: 'pentagon', handles2d: handles })
     const palette = generatePalette(state)
 
     expect(palette.map((color) => color.rawOklch)).toEqual(

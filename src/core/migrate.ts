@@ -1,4 +1,5 @@
 import { clamp } from './color'
+import { disc2dAnchorCount, isDisc2dShape } from './disc2d'
 import { createSamplerState, normalizeSamplerState } from './sampler'
 import type { ColourCount, ColourRole, NumericRange, PlateState, Point2, Vec3 } from './types'
 import { constrainSamplerToVolume } from './volume'
@@ -77,20 +78,27 @@ export function migratePlateState(value: unknown): PlateState | null {
   if (!value || typeof value !== 'object') return null
   const candidate = value as Record<string, unknown>
   const schemaVersion =
-    candidate.schemaVersion === 4 || candidate.version === 4
-      ? 4
-      : candidate.schemaVersion === 3 || candidate.version === 3
-        ? 3
-        : candidate.schemaVersion === 2 || candidate.version === 2
-          ? 2
-          : candidate.schemaVersion === 1 || candidate.version === 1
-            ? 1
-            : null
+    candidate.schemaVersion === 5 || candidate.version === 5
+      ? 5
+      : candidate.schemaVersion === 4 || candidate.version === 4
+        ? 4
+        : candidate.schemaVersion === 3 || candidate.version === 3
+          ? 3
+          : candidate.schemaVersion === 2 || candidate.version === 2
+            ? 2
+            : candidate.schemaVersion === 1 || candidate.version === 1
+              ? 1
+              : null
   if (!schemaVersion) return null
+
+  // v1-v4 plates only had the four-anchor square; v5 stores the shape explicitly.
+  const shape2d =
+    schemaVersion >= 5 ? (isDisc2dShape(candidate.shape2d) ? candidate.shape2d : null) : 'square'
+  if (!shape2d) return null
 
   if (
     !Array.isArray(candidate.handles2d) ||
-    candidate.handles2d.length !== 4 ||
+    candidate.handles2d.length !== disc2dAnchorCount(shape2d) ||
     !candidate.handles2d.every(isPoint2) ||
     !isRange(candidate.hue) ||
     !isRange(candidate.chroma) ||
@@ -127,7 +135,7 @@ export function migratePlateState(value: unknown): PlateState | null {
       : []
 
   return {
-    schemaVersion: 4,
+    schemaVersion: 5,
     name: typeof candidate.name === 'string' ? candidate.name.slice(0, 80) : 'Untitled plate',
     workspace: candidate.workspace === '3d' ? '3d' : '2d',
     mapping: 'lightness',
@@ -136,6 +144,7 @@ export function migratePlateState(value: unknown): PlateState | null {
     chroma: normalizeRange(candidate.chroma, 0, 0.35),
     lightness: normalizeRange(candidate.lightness, 0.08, 0.98),
     symmetry: typeof candidate.symmetry === 'boolean' ? candidate.symmetry : true,
+    shape2d,
     handles2d: candidate.handles2d.map((point) => ({
       x: clamp(point.x, -1, 1),
       y: clamp(point.y, -1, 1),

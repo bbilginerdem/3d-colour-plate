@@ -1,18 +1,36 @@
 import { useEffect, useRef, useState } from 'react'
 import { clamp, oklchToRgb } from '../core/color'
+import {
+  DISC_MAX_RADIUS,
+  getDisc2dOutline,
+  getDisc2dSamplePoints,
+  getDisc2dShape,
+  transformDisc2dHandles,
+} from '../core/disc2d'
 import { sampleDiscOklch } from '../core/plate'
-import type { PlateState, Point2 } from '../core/types'
+import type { PlateColor, PlateState, Point2 } from '../core/types'
 
 interface DiscEditorProps {
   state: PlateState
+  colors: PlateColor[]
+  onDragStart: () => void
   onHandlesChange: (handles: Point2[]) => void
+  onDragEnd: () => void
 }
 
 const SIZE = 400
 const CENTER = SIZE / 2
 const RADIUS = 158
 
-export function DiscEditor({ state, onHandlesChange }: DiscEditorProps) {
+const toSvg = (point: Point2) => ({ x: CENTER + point.x * RADIUS, y: CENTER + point.y * RADIUS })
+
+export function DiscEditor({
+  state,
+  colors,
+  onDragStart,
+  onHandlesChange,
+  onDragEnd,
+}: DiscEditorProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const svgRef = useRef<SVGSVGElement>(null)
   const dragRef = useRef<{
@@ -20,8 +38,17 @@ export function DiscEditor({ state, onHandlesChange }: DiscEditorProps) {
     startRadius: number
     handles: Point2[]
   } | null>(null)
+  const frameRef = useRef<number | null>(null)
+  const pendingRef = useRef<Point2[] | null>(null)
   const [active, setActive] = useState<number | null>(null)
   const { hue, chroma, lightness } = state
+
+  useEffect(
+    () => () => {
+      if (frameRef.current !== null) window.cancelAnimationFrame(frameRef.current)
+    },
+    [],
+  )
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -147,34 +174,55 @@ export function DiscEditor({ state, onHandlesChange }: DiscEditorProps) {
     const x = (((event.clientX - bounds.left) / bounds.width) * SIZE - CENTER) / RADIUS
     const y = (((event.clientY - bounds.top) / bounds.height) * SIZE - CENTER) / RADIUS
     const radius = Math.hypot(x, y)
-    const scale = radius > 0.92 ? 0.92 / radius : 1
+    const scale = radius > DISC_MAX_RADIUS ? DISC_MAX_RADIUS / radius : 1
     return { x: x * scale, y: y * scale }
   }
 
+  const flushHandles = () => {
+    if (frameRef.current !== null) {
+      window.cancelAnimationFrame(frameRef.current)
+      frameRef.current = null
+    }
+    const next = pendingRef.current
+    pendingRef.current = null
+    if (next) onHandlesChange(next)
+  }
+
+  // Pointer moves are coalesced to one state update per animation frame.
   const transformHandles = (point: Point2) => {
     const drag = dragRef.current
     if (!drag) return
-    const angle = Math.atan2(point.y, point.x)
-    let rotation = angle - drag.startAngle
+    let rotation = Math.atan2(point.y, point.x) - drag.startAngle
     if (rotation > Math.PI) rotation -= Math.PI * 2
     if (rotation < -Math.PI) rotation += Math.PI * 2
     const scale = clamp(Math.hypot(point.x, point.y) / drag.startRadius, 0.3, 1.35)
-    const cosine = Math.cos(rotation)
-    const sine = Math.sin(rotation)
-    const next = drag.handles.map((handle) => ({
-      x: (handle.x * cosine - handle.y * sine) * scale,
-      y: (handle.x * sine + handle.y * cosine) * scale,
-    }))
-    const maxRadius = Math.max(...next.map((handle) => Math.hypot(handle.x, handle.y)))
-    if (maxRadius > 0.92) {
-      const fit = 0.92 / maxRadius
-      next.forEach((handle) => {
-        handle.x *= fit
-        handle.y *= fit
-      })
-    }
-    onHandlesChange(next)
+    pendingRef.current = transformDisc2dHandles(drag.handles, rotation, scale)
+    if (frameRef.current !== null) return
+    frameRef.current = window.requestAnimationFrame(() => {
+      frameRef.current = null
+      flushHandles()
+    })
   }
+
+  const endDrag = () => {
+    if (!dragRef.current) return
+    dragRef.current = null
+    setActive(null)
+    flushHandles()
+    onDragEnd()
+  }
+
+  const shape = getDisc2dShape(state.shape2d)
+  const outline = getDisc2dOutline(state.shape2d, state.handles2d)
+  const outlinePath = `${outline.points
+    .map((point, index) => {
+      const { x, y } = toSvg(point)
+      return `${index === 0 ? 'M' : 'L'}${x.toFixed(2)} ${y.toFixed(2)}`
+    })
+    .join(' ')}${outline.closed ? ' Z' : ''}`
+  const samplePoints = getDisc2dSamplePoints(state.shape2d, state.handles2d, state.colorCount).map(
+    toSvg,
+  )
 
   return (
     <div className="disc-editor">
@@ -189,7 +237,7 @@ export function DiscEditor({ state, onHandlesChange }: DiscEditorProps) {
         className="disc-overlay"
         viewBox={`0 0 ${SIZE} ${SIZE}`}
         role="img"
-        aria-label="Two-dimensional spectral colour disc with four draggable handles"
+        aria-label={`Two-dimensional spectral colour disc with a ${shape.name.toLowerCase()} of ${state.handles2d.length} draggable anchors`}
       >
         <circle
           cx={CENTER}
@@ -222,13 +270,42 @@ export function DiscEditor({ state, onHandlesChange }: DiscEditorProps) {
           stroke="rgba(255,255,255,.18)"
         />
         <circle cx={CENTER} cy={CENTER} r="5" fill="#f7f4ee" />
+        <path
+          d={outlinePath}
+          fill="none"
+          stroke="rgba(10,10,12,.55)"
+          strokeWidth="4"
+          strokeLinejoin="round"
+          pointerEvents="none"
+        />
+        <path
+          d={outlinePath}
+          fill="none"
+          stroke="#f7f4ee"
+          strokeWidth="1.5"
+          strokeLinejoin="round"
+          pointerEvents="none"
+        />
+        {samplePoints.map((point, index) => (
+          <circle
+            // biome-ignore lint/suspicious/noArrayIndexKey: one marker per palette slot
+            key={index}
+            cx={point.x}
+            cy={point.y}
+            r="5"
+            fill={colors[index]?.hex ?? '#f7f4ee'}
+            stroke="#f7f4ee"
+            strokeWidth="1.5"
+            pointerEvents="none"
+          />
+        ))}
         {state.handles2d.map((handle, index) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: handles are four stable anchor slots
+          // biome-ignore lint/suspicious/noArrayIndexKey: anchors are stable slots of the shape
           <g key={index}>
             <circle
               cx={CENTER + handle.x * RADIUS}
               cy={CENTER + handle.y * RADIUS}
-              r={active === index ? 15 : 12}
+              r={active === index ? 14 : state.handles2d.length > 6 ? 10 : 12}
               fill="rgba(10,10,12,.72)"
               stroke="#f7f4ee"
               strokeWidth="2"
@@ -241,20 +318,17 @@ export function DiscEditor({ state, onHandlesChange }: DiscEditorProps) {
                   handles: state.handles2d.map((handle) => ({ ...handle })),
                 }
                 setActive(index)
+                onDragStart()
                 event.currentTarget.setPointerCapture(event.pointerId)
               }}
               onPointerMove={(event) => {
                 if (dragRef.current) transformHandles(pointFromEvent(event))
               }}
               onPointerUp={(event) => {
-                dragRef.current = null
-                setActive(null)
+                endDrag()
                 event.currentTarget.releasePointerCapture(event.pointerId)
               }}
-              onPointerCancel={() => {
-                dragRef.current = null
-                setActive(null)
-              }}
+              onPointerCancel={endDrag}
             />
             <text
               x={CENTER + handle.x * RADIUS}
@@ -267,7 +341,7 @@ export function DiscEditor({ state, onHandlesChange }: DiscEditorProps) {
           </g>
         ))}
       </svg>
-      <div className="editor-hint">Drag any anchor to rotate and scale the whole ring.</div>
+      <div className="editor-hint">Drag any anchor to rotate and scale the whole shape.</div>
     </div>
   )
 }

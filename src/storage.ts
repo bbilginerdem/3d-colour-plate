@@ -4,8 +4,8 @@ import type { PlateState } from './core/types'
 
 const CURRENT_KEY = 'kromaweft.current.v1'
 const LIBRARY_KEY = 'kromaweft.library.v1'
-const SHARE_PREFIX = 'v4.'
-const SHARE_PREFIXES = ['v4.', 'v3.', 'v2.']
+const SHARE_PREFIX = 'v5.'
+const SHARE_PREFIXES = ['v5.', 'v4.', 'v3.', 'v2.']
 
 function bytesToBase64Url(bytes: Uint8Array) {
   let binary = ''

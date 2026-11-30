@@ -1,3 +1,4 @@
+import { getDisc2dOutline, getDisc2dShape } from './core/disc2d'
 import { getSamplerCurvePoints, getSamplerSamplePoints } from './core/sampler'
 import type { PlateColor, PlateState, Point2, Vec3 } from './core/types'
 
@@ -42,8 +43,13 @@ export function buildPlateSvg(state: PlateState, colors: PlateColor[]) {
   const path3d = curve3d
     .map((point, index) => `${index === 0 ? 'M' : 'L'}${point.x.toFixed(2)} ${point.y.toFixed(2)}`)
     .join(' ')
+  const outline2d = getDisc2dOutline(state.shape2d, state.handles2d)
+  const path2d = `${outline2d.points
+    .map(project2d)
+    .map((point, index) => `${index === 0 ? 'M' : 'L'}${point.x.toFixed(2)} ${point.y.toFixed(2)}`)
+    .join(' ')}${outline2d.closed ? ' Z' : ''}`
   const outlineShape = isDisc
-    ? `<circle cx="${centerX}" cy="${centerY}" r="${radiusX}" fill="none" stroke="${foreground}" stroke-opacity=".72" stroke-width="2"/>`
+    ? `<circle cx="${centerX}" cy="${centerY}" r="${radiusX}" fill="none" stroke="${foreground}" stroke-opacity=".72" stroke-width="2"/><path d="${path2d}" fill="none" stroke="${foreground}" stroke-opacity=".82" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>`
     : `<path d="${path3d}" fill="none" stroke="${foreground}" stroke-opacity=".82" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>`
 
   const markerPoints = isDisc ? handles2d : samples3d
@@ -88,7 +94,7 @@ export function buildPlateSvg(state: PlateState, colors: PlateColor[]) {
   </defs>
   ${background !== 'none' ? `<rect width="1200" height="1200" fill="${background}"/>` : ''}
   <text x="72" y="70" font-family="Arial, sans-serif" font-size="18" font-weight="700" letter-spacing="4" fill="${foreground}">KROMAWEFT</text>
-  <text x="1128" y="70" text-anchor="end" font-family="Arial, sans-serif" font-size="15" fill="${foreground}" fill-opacity=".62">${isDisc ? '2D SPECTRAL DISC' : `3D ${state.sampler.kind.toUpperCase()} SAMPLER`}</text>
+  <text x="1128" y="70" text-anchor="end" font-family="Arial, sans-serif" font-size="15" fill="${foreground}" fill-opacity=".62">${isDisc ? `2D ${getDisc2dShape(state.shape2d).name.toUpperCase()}` : `3D ${state.sampler.kind.toUpperCase()} SAMPLER`}</text>
   <text x="72" y="116" font-family="Arial, sans-serif" font-size="30" font-weight="700" fill="${foreground}">${escapeXml(state.name || 'Untitled plate')}</text>
   <g clip-path="url(#plate-clip)">
     <g transform="rotate(-12 ${centerX} ${centerY})">

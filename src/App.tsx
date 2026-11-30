@@ -24,6 +24,7 @@ import { PalettePanel } from './components/PalettePanel'
 import { PresetGallery } from './components/PresetGallery'
 import { PreviewModal } from './components/PreviewModal'
 import { UseCaseGallery } from './components/UseCaseGallery'
+import { convertDisc2dShape, getDisc2dShape } from './core/disc2d'
 import {
   colourCounts,
   createDefaultPlate,
@@ -35,8 +36,10 @@ import { generateDesignMd, generateShadcnTheme } from './core/theme'
 import type {
   ColourCount,
   ColourRole,
+  Disc2dShape,
   NumericRange,
   PlateState,
+  Point2,
   SamplerTransform,
   WorkspaceMode,
 } from './core/types'
@@ -53,6 +56,7 @@ import {
   removeFromLibrary,
   saveToLibrary,
 } from './storage'
+import { DiscShapeControls } from './ui/DiscShapeControls'
 import { useModalDialog } from './ui/useModalDialog'
 import { usePlateHistory } from './usePlateHistory'
 
@@ -298,6 +302,27 @@ export default function App() {
     pendingTransformRef.current = transform
     flushTransform()
     commitTransaction()
+  }
+
+  const changeDiscShape = useCallback(
+    (shape2d: Disc2dShape) => {
+      update((current) =>
+        current.shape2d === shape2d
+          ? current
+          : {
+              ...current,
+              shape2d,
+              handles2d: convertDisc2dShape(current.handles2d, shape2d),
+              roles: [],
+            },
+      )
+    },
+    [update],
+  )
+
+  // Disc drags update the present state per frame and commit one undo entry on release.
+  const previewDiscHandles = (handles2d: Point2[]) => {
+    update((current) => ({ ...current, handles2d }), { history: false })
   }
 
   const changeWorkspace = (workspace: WorkspaceMode) => {
@@ -564,6 +589,10 @@ export default function App() {
             />
           </div>
 
+          {state.workspace === '2d' && (
+            <DiscShapeControls shape={state.shape2d} onChange={changeDiscShape} />
+          )}
+
           {state.workspace === '3d' && (
             <Suspense fallback={<div className="editor-loading">Loading sampler controls…</div>}>
               <SamplerControls sampler={state.sampler} onChange={(sampler) => patch({ sampler })} />
@@ -663,7 +692,13 @@ export default function App() {
 
           <div className={`stage-canvas ${state.workspace === '3d' ? 'is-3d' : ''}`}>
             {state.workspace === '2d' ? (
-              <DiscEditor state={state} onHandlesChange={(handles2d) => patch({ handles2d })} />
+              <DiscEditor
+                state={state}
+                colors={palette}
+                onDragStart={beginTransaction}
+                onHandlesChange={previewDiscHandles}
+                onDragEnd={commitTransaction}
+              />
             ) : (
               <Suspense fallback={<div className="editor-loading">Loading 3D workspace…</div>}>
                 <Workspace3D
@@ -851,7 +886,7 @@ export default function App() {
                         <strong>{plate.name}</strong>
                         <small>
                           {plate.workspace === '2d'
-                            ? '2D disc'
+                            ? `2D · ${getDisc2dShape(plate.shape2d).name}`
                             : plate.sampler.field === 'volume'
                               ? '3D volume'
                               : '3D graph'}{' '}

@@ -1,4 +1,5 @@
 import { memo } from 'react'
+import { getDisc2dShape } from '../core/disc2d'
 import { generatePalette, presets } from '../core/plate'
 import type { PlateState } from '../core/types'
 
@@ -38,7 +39,7 @@ export const PresetGallery = memo(function PresetGallery({ onSelect }: PresetGal
                 <strong>{preset.name}</strong>
                 <small>
                   {preset.workspace === '2d'
-                    ? '2D disc'
+                    ? `2D · ${getDisc2dShape(preset.shape2d).name}`
                     : preset.sampler.field === 'volume'
                       ? '3D volume'
                       : '3D graph'}

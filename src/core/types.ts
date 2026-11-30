@@ -16,6 +16,17 @@ export type SamplerKind =
   | 'rose'
   | 'custom'
 
+export type Disc2dShape =
+  | 'complement'
+  | 'analogous'
+  | 'triad'
+  | 'split'
+  | 'square'
+  | 'rectangle'
+  | 'pentagon'
+  | 'hexagon'
+  | 'star'
+
 export type SamplerSpace = 'oklab' | 'oklch'
 export type SamplerField = 'graph' | 'volume'
 export type SamplingDistribution = 'arc-length' | 'uniform-t'
@@ -54,7 +65,7 @@ export interface SamplerState {
 }
 
 export interface PlateState {
-  schemaVersion: 4
+  schemaVersion: 5
   name: string
   workspace: WorkspaceMode
   mapping: MappingMode
@@ -63,6 +74,7 @@ export interface PlateState {
   chroma: NumericRange
   lightness: NumericRange
   symmetry: boolean
+  shape2d: Disc2dShape
   handles2d: Point2[]
   sampler: SamplerState
   background: BackgroundMode

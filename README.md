@@ -7,7 +7,7 @@ Kromaweft is a local-first colour-plate studio. It turns a colour field into a r
 ### Core workflow
 
 1. Choose the **2D spectral wheel** or the **3D workspace**.
-2. In 3D, choose the **colour volume** or **parametric graph**, then pick a sampler shape and adjust its parameters or transform.
+2. In 2D, pick a harmony shape. In 3D, choose the **colour volume** or **parametric graph**, then pick a sampler shape and adjust its parameters or transform.
 3. Move the sampling geometry to discover colours.
 4. Adjust hue, chroma, lightness, colour count, symmetry, background, and legend options.
 5. Review the generated swatches, HEX/OKLCH values, and editable colour roles.
@@ -17,8 +17,12 @@ Kromaweft is a local-first colour-plate studio. It turns a colour field into a r
 ### 2D spectral wheel
 
 - Shows a full 0–360° hue wheel with a white neutral centre and vivid outer edge.
-- Dragging any anchor rotates and scales the complete four-anchor ring.
-- The ring remains geometrically consistent while its anchors sample different parts of the wheel.
+- Nine harmony shapes: Complement Line, Analogous Arc, Triad Triangle, Split Complement, Tetrad Square (default), Tetrad Rectangle, Pentagon, Hexagon, and Star.
+- Dragging any anchor rotates and scales the complete shape as one rigid body; one drag is one undo entry.
+- Switching shapes keeps the first anchor's angle and distance from the centre.
+- The shape outline and a dot for every sampled colour are drawn on the wheel.
+- Closed shapes wrap around their outline; open shapes (line, arc) sample from end to end. Arcs stay concentric with the wheel.
+- When the colour count is a multiple of the anchor count, every anchor is sampled exactly.
 - Hue, chroma, and lightness controls reshape the underlying field and generated palette.
 - The canvas field and generated swatches use the same OKLCH sampling function, so an anchor represents the colour shown beneath it.
 
@@ -93,8 +97,8 @@ Kromaweft is a local-first colour-plate studio. It turns a colour field into a r
 
 ### Sharing and export
 
-- Share links compress the complete PlateState v4 with deflate, encode it as base64url, and prefix it with `v4.`.
-- Legacy deflated v3/v2 and uncompressed v1 share links remain readable and migrate automatically.
+- Share links compress the complete PlateState v5 with deflate, encode it as base64url, and prefix it with `v5.`.
+- Legacy deflated v4/v3/v2 and uncompressed v1 share links remain readable and migrate automatically (pre-v5 2D plates become the Tetrad Square).
 - Project files provide portable backup and cross-browser transfer.
 - PNG export defaults to 2400×2400.
 - SVG export preserves editable geometry and text.
@@ -171,10 +175,11 @@ For production/PWA testing, prefer `pnpm run build` followed by `pnpm run previe
 src/
   core/
     color.ts             OKLCH conversion, gamut mapping, and role suggestions
+    disc2d.ts            2D harmony shapes, rigid transforms, and wheel sampling
     formula.ts           Whitelisted formula parser and evaluator for custom samplers
     gamut.ts             Gamut classification, slice planes, and correction vectors
     history.ts           Pure transactional undo/redo helpers
-    migrate.ts           PlateState v1–v3 → v4 migration and validation
+    migrate.ts           PlateState v1–v4 → v5 migration and validation
     motion.ts            Deterministic phase advancement and speed normalisation
     volume.ts            Hue/lightness/chroma volume sampling and 3D constraints
     plate.ts             Plate state, palette generation, presets, and randomisation
@@ -189,6 +194,7 @@ src/
     RenderScheduler.ts    Coalesced on-demand animation-frame scheduler
     cameraPresets.ts      Camera preset and framing maths
   ui/
+    DiscShapeControls.tsx 2D harmony shape picker
     FormulaControls.tsx   Custom-formula editor with inline validation
     MotionLayer.tsx       Ambient palette particles (loaded after first interaction)
     ParametricWorkspace.tsx  React shell for the imperative 3D scene
@@ -198,7 +204,7 @@ src/
     usePrefersReducedMotion.ts  Reduced-motion media-query hook
   components/
     AppPreview.tsx       Sample app interface using the active palette
-    DiscEditor.tsx       2D full-spectrum colour wheel and anchor interaction
+    DiscEditor.tsx       2D colour wheel, shape outline, sample dots, and anchor dragging
     PalettePanel.tsx     Generated swatches, roles, and colour values
     PresetGallery.tsx    Editable starter plates
     PreviewModal.tsx     Expanded desktop/mobile palette preview
@@ -277,7 +283,8 @@ Clear the two `kromaweft.*` keys in browser DevTools → Application → Local S
 
 ## Architecture and data flow
 
-- `PlateState` schema version 4 is the single source of truth for geometry, field mode, ranges, palette count, roles, background, and legend settings.
+- `PlateState` schema version 5 is the single source of truth for 2D shape and anchors, 3D geometry, field mode, ranges, palette count, roles, background, and legend settings.
+- `core/disc2d.ts` defines the 2D harmony shapes and the sample points shared by the wheel, the palette, and exports.
 - `core/volume.ts` samples the hue/lightness/chroma volume and constrains rigid shapes in 3D.
 - `core/plate.ts` samples the active colour field and produces the palette.
 - `core/sampler.ts` generates deterministic parametric curves and uses a 512-segment arc-length lookup.
@@ -290,7 +297,7 @@ Clear the two `kromaweft.*` keys in browser DevTools → Application → Local S
 - `scene/ColourVolumeField.ts` renders transparent chroma slices with the documented GLSL field-shader exception; palette generation remains authoritative in `core/color.ts`.
 - Direct shape drags and TransformControls drags emit transient transforms; React updates are throttled to animation frames and committed as one history entry.
 - `exportPlate.ts` builds an SVG string, then rasterises it through an Image and Canvas for PNG export.
-- `storage.ts` handles v1/v2/v3/v4 migration, local persistence, deflate share URLs, and project-file validation.
+- `storage.ts` handles v1–v5 migration, local persistence, deflate share URLs, and project-file validation.
 
 All colour generation, rendering, saving, and exporting happens in the browser. There is no application backend.
 
