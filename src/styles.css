@@ -271,7 +271,7 @@ code {
   display: block;
   margin-bottom: 4px;
   color: var(--faint);
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 760;
   letter-spacing: 0.16em;
   text-transform: uppercase;
@@ -486,7 +486,7 @@ input[type="range"] {
   border-radius: 999px;
   color: #bbb8c2;
   font-family: "SFMono-Regular", Consolas, monospace;
-  font-size: 9px;
+  font-size: 10px;
   letter-spacing: 0.04em;
 }
 
@@ -618,7 +618,7 @@ input[type="range"] {
   min-width: 30px;
   color: var(--muted);
   font-family: "SFMono-Regular", Consolas, monospace;
-  font-size: 9px;
+  font-size: 10px;
   text-align: right;
 }
 
@@ -629,12 +629,12 @@ input[type="range"] {
   border-radius: 7px;
   background: #0f0f12;
   color: var(--text);
-  font-size: 9px;
+  font-size: 10px;
 }
 
 .reduced-motion-note {
   color: var(--faint);
-  font-size: 8px;
+  font-size: 10px;
   white-space: nowrap;
 }
 
@@ -654,7 +654,7 @@ input[type="range"] {
 }
 
 .marker-tooltip strong {
-  font-size: 9px;
+  font-size: 10px;
 }
 
 .marker-tooltip code {
@@ -664,7 +664,7 @@ input[type="range"] {
 .marker-tooltip small {
   color: var(--muted);
   font-family: "SFMono-Regular", Consolas, monospace;
-  font-size: 8px;
+  font-size: 10px;
 }
 
 .sr-only {
@@ -703,7 +703,7 @@ input[type="range"] {
   position: absolute;
   color: rgba(247, 244, 238, 0.78);
   font-family: "SFMono-Regular", Consolas, monospace;
-  font-size: 9px;
+  font-size: 10px;
   letter-spacing: 0.04em;
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
 }
@@ -729,6 +729,25 @@ input[type="range"] {
   left: 50%;
   transform: translateX(-50%);
   white-space: nowrap;
+}
+
+/* Touch screens have no Shift key; narrow canvases need room for the Hue axis label. */
+.plane-hint-touch {
+  display: none;
+}
+
+@media (pointer: coarse), (max-width: 620px) {
+  .plane-hint-fine {
+    display: none;
+  }
+
+  .plane-hint-touch {
+    display: block;
+    top: 12px;
+    bottom: auto;
+    left: 12px;
+    transform: none;
+  }
 }
 
 .scene-fallback {
@@ -831,12 +850,12 @@ input[type="range"] {
 }
 
 .sampler-preset-grid .sampler-preset span {
-  overflow: hidden;
   max-width: 100%;
-  font-size: 7px;
+  font-size: 10px;
   font-weight: 650;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.2;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 
 .sampler-thumbnail {
@@ -851,7 +870,7 @@ input[type="range"] {
 .sampler-intent {
   margin: 0;
   color: var(--muted);
-  font-size: 9px;
+  font-size: 11px;
   line-height: 1.45;
 }
 
@@ -883,14 +902,14 @@ input[type="range"] {
   display: grid;
   gap: 4px;
   color: var(--muted);
-  font-size: 8px;
+  font-size: 10px;
 }
 
 .sampler-controls .vec-input > span,
 .sampler-controls .scale-input > span,
 .sampler-controls .phase-input > span {
   color: #d4d1d9;
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 650;
 }
 
@@ -903,7 +922,7 @@ input[type="range"] {
   border-radius: 7px;
   background: #0f0f12;
   color: var(--text);
-  font-size: 9px;
+  font-size: 10px;
 }
 
 .scale-input {
@@ -923,7 +942,7 @@ input[type="range"] {
 .phase-input output {
   color: var(--muted);
   font-family: "SFMono-Regular", Consolas, monospace;
-  font-size: 8px;
+  font-size: 10px;
   text-align: right;
 }
 
@@ -941,14 +960,14 @@ input[type="range"] {
 .gamut-policy legend {
   margin-bottom: 6px;
   color: #d4d1d9;
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 650;
 }
 
 .field-mode small,
 .gamut-policy small {
   color: var(--faint);
-  font-size: 8px;
+  font-size: 10px;
   line-height: 1.4;
 }
 
@@ -963,7 +982,7 @@ input[type="range"] {
   margin-left: auto;
   color: var(--muted);
   font-family: "SFMono-Regular", Consolas, monospace;
-  font-size: 8px;
+  font-size: 10px;
   font-weight: 500;
 }
 
@@ -990,7 +1009,7 @@ input[type="range"] {
   background: #0f0f12;
   color: var(--text);
   font-family: "SFMono-Regular", Consolas, monospace;
-  font-size: 9px;
+  font-size: 10px;
 }
 
 .formula-inputs input[aria-invalid="true"] {
@@ -999,7 +1018,7 @@ input[type="range"] {
 
 .formula-error {
   color: #ff8fa8;
-  font-size: 8px;
+  font-size: 11px;
   line-height: 1.4;
 }
 
@@ -1010,7 +1029,7 @@ input[type="range"] {
 .formula-help {
   margin: 0;
   color: var(--faint);
-  font-size: 8px;
+  font-size: 11px;
   line-height: 1.45;
 }
 
@@ -1024,7 +1043,7 @@ input[type="range"] {
 
 .palette-panel {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(102px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
   gap: 8px;
   padding: 0 16px 18px;
 }
@@ -1044,7 +1063,7 @@ input[type="range"] {
   min-height: 66px;
   padding: 8px;
   font-family: "SFMono-Regular", Consolas, monospace;
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 700;
   transition:
     transform 220ms ease,
@@ -1094,16 +1113,15 @@ input[type="range"] {
   border-radius: 5px;
   background: rgba(255, 92, 138, 0.08);
   color: #ff9db7;
-  font-size: 7px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
+  font-size: 10px;
+  font-weight: 650;
+  white-space: nowrap;
 }
 
 .colour-card-body small {
   overflow: hidden;
   color: var(--faint);
-  font-size: 8px;
+  font-size: 10px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1158,7 +1176,7 @@ input[type="range"] {
   align-items: center;
   gap: 4px;
   color: var(--muted);
-  font-size: 9px;
+  font-size: 10px;
 }
 
 .app-preview {
@@ -1380,7 +1398,7 @@ input[type="range"] {
   grid-template-columns: 10px 1fr auto;
   align-items: center;
   gap: 7px;
-  font-size: 9px;
+  font-size: 10px;
 }
 
 .summary-dot {
@@ -1391,7 +1409,7 @@ input[type="range"] {
 
 .export-summary code {
   color: var(--muted);
-  font-size: 8px;
+  font-size: 10px;
 }
 
 .export-actions {
@@ -1418,7 +1436,7 @@ input[type="range"] {
 .handoff-section p {
   margin: 0;
   color: var(--faint);
-  font-size: 9px;
+  font-size: 11px;
   line-height: 1.45;
 }
 
@@ -1496,7 +1514,7 @@ input[type="range"] {
 .preset-card .preset-meta small {
   flex: 0 0 auto;
   color: var(--faint);
-  font-size: 9px;
+  font-size: 10px;
 }
 
 .app-footer {
@@ -1615,11 +1633,11 @@ input[type="range"] {
 
 .preview-modal .preview-modal-footer small {
   color: var(--muted);
-  font-size: 8px;
+  font-size: 10px;
 }
 
 .preview-modal-footer code {
-  font-size: 9px;
+  font-size: 10px;
 }
 
 .usecase-gallery {
@@ -1671,7 +1689,7 @@ input[type="range"] {
 
 .usecase-category {
   color: var(--accent);
-  font-size: 8px;
+  font-size: 10px;
   font-weight: 760;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -1699,12 +1717,12 @@ input[type="range"] {
 }
 
 .usecase-gallery .usecase-card .usecase-guidance strong {
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .usecase-gallery .usecase-card .usecase-guidance span {
   color: var(--muted);
-  font-size: 9px;
+  font-size: 11px;
   line-height: 1.45;
 }
 
@@ -1813,7 +1831,7 @@ input[type="range"] {
 
 .library-modal .library-card .library-load small {
   color: var(--faint);
-  font-size: 9px;
+  font-size: 10px;
 }
 
 .library-swatches {
@@ -1838,7 +1856,7 @@ input[type="range"] {
   border-radius: 6px;
   background: rgba(0, 0, 0, 0.55);
   color: #fff;
-  font-size: 8px;
+  font-size: 10px;
 }
 
 .empty-library {
@@ -1934,12 +1952,42 @@ input[type="range"] {
   }
 
   .topbar {
+    grid-template-columns: 1fr;
     gap: 12px;
+    padding-bottom: 14px;
+  }
+
+  .document-name {
+    grid-row: auto;
+    align-items: stretch;
+  }
+
+  .document-name input {
+    width: 100%;
+    padding: 8px 10px;
+    border: 1px solid var(--line-soft);
+    border-radius: 9px;
+    background: var(--panel);
+    text-align: left;
+  }
+
+  .saved-state {
+    padding-left: 2px;
   }
 
   .header-actions {
+    display: grid;
+    grid-template-columns: 38px 38px 1fr 1fr;
     grid-column: 1 / -1;
-    justify-content: flex-start;
+  }
+
+  .header-actions .button.icon-only {
+    width: 100%;
+  }
+
+  .header-actions .button.primary {
+    grid-column: 1 / -1;
+    min-height: 40px;
   }
 
   .stage-toolbar,
@@ -2015,7 +2063,7 @@ input[type="range"] {
 .sampler-controls .formula-controls .formula-inputs label > span {
   color: #d4d1d9;
   font-family: "SFMono-Regular", Consolas, monospace;
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 650;
 }
 

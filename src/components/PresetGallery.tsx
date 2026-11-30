@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import { generatePalette, presets } from '../core/plate'
 import type { PlateState } from '../core/types'
 
@@ -5,7 +6,10 @@ interface PresetGalleryProps {
   onSelect: (plate: PlateState) => void
 }
 
-export function PresetGallery({ onSelect }: PresetGalleryProps) {
+// Presets are static, so their palettes are generated once instead of on every render.
+const presetPalettes = presets.map((preset) => generatePalette(preset))
+
+export const PresetGallery = memo(function PresetGallery({ onSelect }: PresetGalleryProps) {
   return (
     <section className="preset-gallery" aria-label="Plate presets">
       <div className="section-heading">
@@ -16,8 +20,8 @@ export function PresetGallery({ onSelect }: PresetGalleryProps) {
         <span className="section-note">Every preset stays fully editable.</span>
       </div>
       <div className="preset-grid">
-        {presets.map((preset) => {
-          const colors = generatePalette(preset)
+        {presets.map((preset, index) => {
+          const colors = presetPalettes[index]
           return (
             <button
               type="button"
@@ -46,4 +50,4 @@ export function PresetGallery({ onSelect }: PresetGalleryProps) {
       </div>
     </section>
   )
-}
+})

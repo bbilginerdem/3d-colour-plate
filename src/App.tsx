@@ -17,7 +17,7 @@ import {
   Upload,
   X,
 } from 'lucide-react'
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AppPreview } from './components/AppPreview'
 import { DiscEditor } from './components/DiscEditor'
 import { PalettePanel } from './components/PalettePanel'
@@ -44,13 +44,16 @@ import { pngBlob, svgBlob } from './exportPlate'
 import {
   createShareUrl,
   downloadBlob,
+  hasSharedPlate,
   loadInitialPlate,
   loadLibrary,
+  loadStoredPlate,
   parseProjectFile,
   persistCurrentPlate,
   removeFromLibrary,
   saveToLibrary,
 } from './storage'
+import { useModalDialog } from './ui/useModalDialog'
 import { usePlateHistory } from './usePlateHistory'
 
 const SamplerControls = lazy(() =>
@@ -137,7 +140,7 @@ function slugify(value: string) {
 }
 
 export default function App() {
-  const initial = useMemo(() => createDefaultPlate(), [])
+  const [initial] = useState(() => (hasSharedPlate() ? createDefaultPlate() : loadStoredPlate()))
   const {
     state,
     update,
@@ -151,7 +154,7 @@ export default function App() {
     commitTransaction,
   } = usePlateHistory(initial)
   const palette = useMemo(() => generatePalette(state), [state])
-  const [initialising, setInitialising] = useState(true)
+  const [initialising, setInitialising] = useState(hasSharedPlate)
   const [exporting, setExporting] = useState(false)
   const [exportSize, setExportSize] = useState(2400)
   const [toast, setToast] = useState('')
@@ -160,17 +163,39 @@ export default function App() {
   const [library, setLibrary] = useState<PlateState[]>([])
   const [motionReady, setMotionReady] = useState(false)
   const importRef = useRef<HTMLInputElement>(null)
+  const libraryRef = useRef<HTMLElement>(null)
   const toastTimer = useRef<number | undefined>(undefined)
   const transformFrameRef = useRef<number | null>(null)
   const pendingTransformRef = useRef<SamplerTransform | null>(null)
 
-  const notify = (message: string) => {
+  const notify = useCallback((message: string) => {
     setToast(message)
     window.clearTimeout(toastTimer.current)
     toastTimer.current = window.setTimeout(() => setToast(''), 2600)
-  }
+  }, [])
+
+  const closeLibrary = useCallback(() => setLibraryOpen(false), [])
+  const closePreview = useCallback(() => setPreviewOpen(false), [])
+  useModalDialog(libraryOpen, libraryRef, closeLibrary)
+
+  const loadPreset = useCallback(
+    (plate: PlateState) => {
+      load({ ...plate })
+      notify(`Loaded “${plate.name}”.`)
+    },
+    [load, notify],
+  )
+
+  const loadUseCase = useCallback(
+    (plate: PlateState) => {
+      loadPreset(plate)
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    },
+    [loadPreset],
+  )
 
   useEffect(() => {
+    if (!hasSharedPlate()) return
     let active = true
     void loadInitialPlate().then((plate) => {
       if (!active) return
@@ -629,17 +654,11 @@ export default function App() {
                     : 'Parametric graph'}
               </h2>
             </div>
-            <div className="stage-tools">
-              <span className="mode-badge">
-                {state.workspace === '2d'
-                  ? 'OKLCH · Lightness'
-                  : state.sampler.field === 'volume'
-                    ? 'Hue × Lightness × Chroma'
-                    : `${
-                        state.sampler.space === 'oklab' ? 'OKLab' : 'OKLCH'
-                      } · ${state.sampler.kind}`}
-              </span>
-            </div>
+            {state.workspace === '2d' && (
+              <div className="stage-tools">
+                <span className="mode-badge">OKLCH · Lightness</span>
+              </div>
+            )}
           </div>
 
           <div className={`stage-canvas ${state.workspace === '3d' ? 'is-3d' : ''}`}>
@@ -754,22 +773,11 @@ export default function App() {
         </aside>
       </main>
 
-      <PresetGallery
-        onSelect={(preset) => {
-          load({ ...preset })
-          notify(`Loaded “${preset.name}”.`)
-        }}
-      />
+      <PresetGallery onSelect={loadPreset} />
 
-      <UseCaseGallery
-        onSelect={(plate) => {
-          load({ ...plate })
-          notify(`Loaded “${plate.name}”.`)
-          window.scrollTo({ top: 0, behavior: 'smooth' })
-        }}
-      />
+      <UseCaseGallery onSelect={loadUseCase} />
 
-      <PreviewModal colors={palette} open={previewOpen} onClose={() => setPreviewOpen(false)} />
+      <PreviewModal colors={palette} open={previewOpen} onClose={closePreview} />
 
       <footer className="app-footer">
         <span>Kromaweft prototype · Geometry-driven OKLCH colour plates</span>
@@ -791,15 +799,14 @@ export default function App() {
         }}
       />
 
-      {toast && (
-        <div className="toast" role="status">
-          {toast}
-        </div>
-      )}
+      <div className="toast-region" role="status" aria-live="polite">
+        {toast && <div className="toast">{toast}</div>}
+      </div>
 
       {libraryOpen && (
         <div className="modal-backdrop">
           <section
+            ref={libraryRef}
             className="library-modal"
             role="dialog"
             aria-modal="true"
@@ -815,11 +822,7 @@ export default function App() {
                   <Save size={14} />
                   Save current
                 </button>
-                <button
-                  type="button"
-                  className="button ghost"
-                  onClick={() => setLibraryOpen(false)}
-                >
+                <button type="button" className="button ghost" onClick={closeLibrary}>
                   <X size={14} />
                   Close
                 </button>

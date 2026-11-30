@@ -1,4 +1,5 @@
 import { ArrowUpRight } from 'lucide-react'
+import { memo } from 'react'
 import { generatePalette } from '../core/plate'
 import type { PlateState } from '../core/types'
 import { paletteUseCases } from '../core/useCases'
@@ -7,7 +8,10 @@ interface UseCaseGalleryProps {
   onSelect: (plate: PlateState) => void
 }
 
-export function UseCaseGallery({ onSelect }: UseCaseGalleryProps) {
+// Use-case plates are static, so their palettes are generated once instead of on every render.
+const useCasePalettes = paletteUseCases.map((useCase) => generatePalette(useCase.plate))
+
+export const UseCaseGallery = memo(function UseCaseGallery({ onSelect }: UseCaseGalleryProps) {
   return (
     <section className="usecase-gallery" aria-label="Designer palette use cases">
       <div className="section-heading">
@@ -18,8 +22,8 @@ export function UseCaseGallery({ onSelect }: UseCaseGalleryProps) {
         <span className="section-note">Practical starting points, not fixed answers.</span>
       </div>
       <div className="usecase-grid">
-        {paletteUseCases.map((useCase) => {
-          const colors = generatePalette(useCase.plate)
+        {paletteUseCases.map((useCase, index) => {
+          const colors = useCasePalettes[index]
           return (
             <article className="usecase-card" key={useCase.id}>
               <div className="usecase-swatches">
@@ -50,4 +54,4 @@ export function UseCaseGallery({ onSelect }: UseCaseGalleryProps) {
       </div>
     </section>
   )
-}
+})

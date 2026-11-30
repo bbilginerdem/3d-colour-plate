@@ -4,8 +4,10 @@ import {
   decodeShareState,
   encodeLegacyState,
   encodeShareState,
+  hasSharedPlate,
   loadInitialPlate,
   loadLibrary,
+  loadStoredPlate,
   parseProjectFile,
 } from './storage'
 
@@ -91,6 +93,26 @@ describe('legacy persistence and project files', () => {
     expect(state.sampler.kind).toBe('ring')
     expect(state.sampler.field).toBe('graph')
     expect(state.name).toBe('Legacy local plate')
+  })
+
+  it('reads autosaved state synchronously when no share link is present', () => {
+    const { values } = installBrowserStub()
+    expect(hasSharedPlate()).toBe(false)
+    values.set('kromaweft.current.v1', JSON.stringify(legacyState))
+    const state = loadStoredPlate()
+    expect(state.schemaVersion).toBe(4)
+    expect(state.name).toBe('Legacy local plate')
+  })
+
+  it('falls back to the default plate when autosaved state is corrupt', () => {
+    const { values } = installBrowserStub()
+    values.set('kromaweft.current.v1', '{not json')
+    expect(loadStoredPlate()).toEqual(createDefaultPlate())
+  })
+
+  it('detects share links that need asynchronous decoding', () => {
+    installBrowserStub('?plate=v4.abc')
+    expect(hasSharedPlate()).toBe(true)
   })
 
   it('loads a new deflated share URL into PlateState v4', async () => {
