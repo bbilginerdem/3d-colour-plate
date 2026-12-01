@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { clamp, oklchToRgb } from '../core/color'
 import {
   DISC_MAX_RADIUS,
+  describeDisc2dAnchor,
   getDisc2dOutline,
   getDisc2dSamplePoints,
   getDisc2dShape,
+  nudgeDisc2dHandles,
   transformDisc2dHandles,
 } from '../core/disc2d'
 import { sampleDiscOklch } from '../core/plate'
@@ -21,6 +23,12 @@ interface DiscEditorProps {
 const SIZE = 400
 const CENTER = SIZE / 2
 const RADIUS = 158
+
+// Keyboard steps: degrees of rotation and resize factor, with Shift for larger steps.
+const ROTATE_STEP = 5
+const ROTATE_STEP_LARGE = 15
+const RESIZE_STEP = 1.03
+const RESIZE_STEP_LARGE = 1.1
 
 const toSvg = (point: Point2) => ({ x: CENTER + point.x * RADIUS, y: CENTER + point.y * RADIUS })
 
@@ -41,6 +49,9 @@ export function DiscEditor({
   const frameRef = useRef<number | null>(null)
   const pendingRef = useRef<Point2[] | null>(null)
   const [active, setActive] = useState<number | null>(null)
+  // True while an arrow key is held: a press, including auto-repeat, is one undo entry.
+  const keyGestureRef = useRef(false)
+  const hintId = useId()
   const { hue, chroma, lightness } = state
 
   useEffect(
@@ -212,6 +223,32 @@ export function DiscEditor({
     onDragEnd()
   }
 
+  const endKeyGesture = () => {
+    if (!keyGestureRef.current) return
+    keyGestureRef.current = false
+    onDragEnd()
+  }
+
+  const handleKeyDown = (event: React.KeyboardEvent<SVGCircleElement>) => {
+    const large = event.shiftKey
+    const rotate = large ? ROTATE_STEP_LARGE : ROTATE_STEP
+    const resize = large ? RESIZE_STEP_LARGE : RESIZE_STEP
+    let degrees = 0
+    let scale = 1
+    if (event.key === 'ArrowRight') degrees = rotate
+    else if (event.key === 'ArrowLeft') degrees = -rotate
+    else if (event.key === 'ArrowUp') scale = resize
+    else if (event.key === 'ArrowDown') scale = 1 / resize
+    else return
+    event.preventDefault()
+    if (dragRef.current) return
+    if (!keyGestureRef.current) {
+      keyGestureRef.current = true
+      onDragStart()
+    }
+    onHandlesChange(nudgeDisc2dHandles(state.handles2d, degrees, scale))
+  }
+
   const shape = getDisc2dShape(state.shape2d)
   const outline = getDisc2dOutline(state.shape2d, state.handles2d)
   const outlinePath = `${outline.points
@@ -232,12 +269,13 @@ export function DiscEditor({
         role="img"
         aria-label="Spectral colour field"
       />
+      {/* biome-ignore lint/a11y/useSemanticElements: an SVG cannot be a fieldset; role="img" would hide the focusable anchors. */}
       <svg
         ref={svgRef}
         className="disc-overlay"
         viewBox={`0 0 ${SIZE} ${SIZE}`}
-        role="img"
-        aria-label={`Two-dimensional spectral colour disc with a ${shape.name.toLowerCase()} of ${state.handles2d.length} draggable anchors`}
+        role="group"
+        aria-label={`Two-dimensional spectral colour disc with a ${shape.name.toLowerCase()} of ${state.handles2d.length} anchors`}
       >
         <circle
           cx={CENTER}
@@ -299,49 +337,71 @@ export function DiscEditor({
             pointerEvents="none"
           />
         ))}
-        {state.handles2d.map((handle, index) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: anchors are stable slots of the shape
-          <g key={index}>
-            <circle
-              cx={CENTER + handle.x * RADIUS}
-              cy={CENTER + handle.y * RADIUS}
-              r={active === index ? 14 : state.handles2d.length > 6 ? 10 : 12}
-              fill="rgba(10,10,12,.72)"
-              stroke="#f7f4ee"
-              strokeWidth="2"
-              className="disc-handle"
-              onPointerDown={(event) => {
-                const point = pointFromEvent(event)
-                dragRef.current = {
-                  startAngle: Math.atan2(point.y, point.x),
-                  startRadius: Math.max(0.08, Math.hypot(point.x, point.y)),
-                  handles: state.handles2d.map((handle) => ({ ...handle })),
-                }
-                setActive(index)
-                onDragStart()
-                event.currentTarget.setPointerCapture(event.pointerId)
-              }}
-              onPointerMove={(event) => {
-                if (dragRef.current) transformHandles(pointFromEvent(event))
-              }}
-              onPointerUp={(event) => {
-                endDrag()
-                event.currentTarget.releasePointerCapture(event.pointerId)
-              }}
-              onPointerCancel={endDrag}
-            />
-            <text
-              x={CENTER + handle.x * RADIUS}
-              y={CENTER + handle.y * RADIUS + 4}
-              textAnchor="middle"
-              className="handle-label"
-            >
-              {index + 1}
-            </text>
-          </g>
-        ))}
+        {state.handles2d.map((handle, index) => {
+          const position = describeDisc2dAnchor(handle)
+          return (
+            // biome-ignore lint/suspicious/noArrayIndexKey: anchors are stable slots of the shape
+            <g key={index}>
+              <circle
+                cx={CENTER + handle.x * RADIUS}
+                cy={CENTER + handle.y * RADIUS}
+                r={active === index ? 14 : state.handles2d.length > 6 ? 10 : 12}
+                fill="rgba(10,10,12,.72)"
+                stroke="#f7f4ee"
+                strokeWidth="2"
+                className="disc-handle"
+                tabIndex={0}
+                role="slider"
+                aria-label={`Anchor ${index + 1} of ${state.handles2d.length}`}
+                aria-valuemin={0}
+                aria-valuemax={359}
+                aria-valuenow={position.angle}
+                aria-valuetext={`${position.angle} degrees, ${position.distance}% from centre`}
+                aria-describedby={hintId}
+                onKeyDown={handleKeyDown}
+                onKeyUp={(event) => {
+                  if (event.key.startsWith('Arrow')) endKeyGesture()
+                }}
+                onBlur={endKeyGesture}
+                onPointerDown={(event) => {
+                  const point = pointFromEvent(event)
+                  dragRef.current = {
+                    startAngle: Math.atan2(point.y, point.x),
+                    startRadius: Math.max(0.08, Math.hypot(point.x, point.y)),
+                    handles: state.handles2d.map((handle) => ({ ...handle })),
+                  }
+                  setActive(index)
+                  onDragStart()
+                  event.currentTarget.setPointerCapture(event.pointerId)
+                }}
+                onPointerMove={(event) => {
+                  if (dragRef.current) transformHandles(pointFromEvent(event))
+                }}
+                onPointerUp={(event) => {
+                  endDrag()
+                  event.currentTarget.releasePointerCapture(event.pointerId)
+                }}
+                onPointerCancel={endDrag}
+              />
+              <text
+                x={CENTER + handle.x * RADIUS}
+                y={CENTER + handle.y * RADIUS + 4}
+                textAnchor="middle"
+                className="handle-label"
+              >
+                {index + 1}
+              </text>
+            </g>
+          )
+        })}
       </svg>
-      <div className="editor-hint">Drag any anchor to rotate and scale the whole shape.</div>
+      <div className="editor-hint" id={hintId}>
+        Drag any anchor, or focus one and use the arrow keys, to rotate and resize the whole shape.
+        <span className="sr-only">
+          {' '}
+          Left and Right rotate, Up and Down resize. Hold Shift for larger steps.
+        </span>
+      </div>
     </div>
   )
 }

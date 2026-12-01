@@ -106,6 +106,19 @@ export function oklchToHex(
   return hexTuple(oklchToRgb(lightness, chroma, hue, gamutPolicy))
 }
 
+/** Parses a CSS hex colour into OKLCH; achromatic colours report hue 0. */
+export function hexToOklch(hex: string): OklchTuple {
+  const coords = to(getColor(hex), 'oklch').coords
+  const lightness = coords[0] ?? 0
+  const chroma = Math.max(0, coords[1] ?? 0)
+  const hue = coords[2]
+  return [
+    lightness,
+    chroma,
+    typeof hue === 'number' && Number.isFinite(hue) ? normalizeHue(hue) : 0,
+  ]
+}
+
 export function oklchToOklab(oklch: OklchTuple): Vec3 {
   const coords = to(getOklchColor(normalizeOklch(oklch)), 'oklab').coords
   return [coords[0] ?? 0, coords[1] ?? 0, coords[2] ?? oklch[0]]

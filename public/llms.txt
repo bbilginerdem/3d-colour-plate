@@ -9,5 +9,5 @@
 
 ## Notes for agents
 
-- Plates are encoded in share links as `?plate=v4.<deflate+base64url JSON>`; no server stores them.
+- Plates are encoded in share links as `?plate=v5.<deflate+base64url JSON>`; no server stores them. Older `v2.`–`v4.` links still load.
 - Saved plates and autosave live in the visitor's `localStorage` only.

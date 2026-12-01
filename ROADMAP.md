@@ -21,8 +21,8 @@ Spec 001, the 3D parametric workspace, is complete: all seven milestones shipped
 
 Baselines, for comparing later work:
 
-- **Verification (2026-12-01):** typecheck, lint, 90 tests in 15 files and the production build pass.
-- **Build (2026-12-01):** entry chunk 344 kB (113 kB gzip); lazy `three` chunk 582 kB (146 kB gzip); lazy `Workspace3D` chunk 76 kB (19 kB gzip). The PWA precaches 10 entries, 1,027 KiB.
+- **Verification (2026-12-01):** typecheck, lint, 99 tests in 15 files and the production build pass.
+- **Build (2026-12-01):** entry chunk 345 kB (114 kB gzip); lazy `three` chunk 582 kB (146 kB gzip); lazy `Workspace3D` chunk 76 kB (19 kB gzip). The PWA precaches 10 entries, 1,028 KiB.
 - **Lighthouse (2026-11-30, local production build):** mobile performance 98–100 with total blocking time 10–40 ms, desktop 99–100, accessibility 100, SEO 100. Measure in a clean browser profile: extensions or antivirus software that inject scripts lower the performance and best-practices scores.
 
 ## Now
@@ -31,18 +31,20 @@ Baselines, for comparing later work:
    - glob 11.1.0 ([GHSA-3g3m-2fjr-6pw4](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4)), fixed in 13.0.7.
    - minimatch 10.2.6 ([GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249), [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4)), fixed in 11.0.8.
    - Both fixes are major versions; workbox-build 7.4.1, the latest, requires glob `^11.0.1`. Done when an upstream release or a tested override clears them and the build still emits the same service worker and precache list.
-2. **Wire up or remove the Symmetry toggle.** The "Mirror opposite anchors" switch is saved, shared and migrated, but no code reads `state.symmetry`; it has had no effect since the first commit. Mirroring belongs in `core/disc2d.ts`. Removing the field from PlateState needs a v6 migration and tests (`AGENTS.md`); hiding the control does not. See Open decisions.
-3. **Fix the share-link format in `public/llms.txt`.** It documents `?plate=v4.…`; the app has written `v5.` links since `5ac8dae`.
-4. **Add colour round-trip tests.** `AGENTS.md` lists colour round-trips among the required tests, but `core/color.test.ts` only checks text contrast. Done when a test converts sampled OKLCH colours to sRGB hex and back within a stated tolerance, including hue wrap at 0°/360° and achromatic colours.
-5. **Make the 2D wheel usable without a pointer.** Anchors respond only to drags. The 3D sampler has numeric transform inputs; the wheel has no keyboard or numeric alternative. Done when a focused anchor rotates and scales the shape with the arrow keys, each key press is one undo entry, and screen readers announce the shape's angle and size.
+     Done on 2026-12-01:
+
+- **Symmetry toggle removed.** "Mirror opposite anchors" never had an effect: the 2D shapes are rigid, so they are always symmetric, and independent anchor editing is a spec 001 non-goal. The control and the `symmetry` field are gone. No schema bump was needed: the migration already builds plates field by field, so older local, share and project data loads without the field, and older app versions default it when it is missing. A storage test covers all three sources.
+- **`public/llms.txt`** documents `v5.` share links and notes that `v2.`–`v4.` links still load.
+- **Colour round-trip tests** in `core/color.test.ts`: OKLCH → hex → OKLCH within 0.006 in OKLab for in-gamut colours, hex → OKLCH → hex exactly, hue wrap at 0°/360°, achromatic colours, out-of-gamut colours under both gamut policies, and every generated palette colour.
+- **Keyboard control for the 2D wheel.** Anchors are focusable sliders: Left/Right rotate by 5°, Up/Down resize by 3%, and Shift gives 15° and 10%. A key press, including a held key, is one undo entry. Screen readers announce each anchor's angle and distance from the centre.
 
 ## Next
 
-6. **Profile the drag budget.** `AGENTS.md` sets 60 fps during drag on a mid-tier laptop with no React re-render per pointermove, and M5 closed without a recorded profile. Record performance traces for a 2D anchor drag, a 3D gizmo drag and a direct volume drag, and add the numbers to the baselines above.
-7. **Move the motion layer's Three.js code into `src/scene/`.** `src/ui/MotionLayer.tsx` creates its own renderer, scene, geometry and material, which `AGENTS.md` reserves for the scene layer. Move it behind a subscribe/update class like `ParametricWorkspaceScene`.
-8. **Run the verification in CI.** No workflow runs typecheck, tests, lint and build on push; only the Vercel deployment builds the app. Add a GitHub Actions workflow that uses pnpm.
-9. **Settle on one package manager.** Both `pnpm-lock.yaml` and `package-lock.json` are committed; the README calls pnpm the primary workflow, while `AGENTS.md` lists `npm run` commands. See Open decisions.
-10. **Re-run Lighthouse** on a production build that includes the 2D harmony shapes, and update the baseline.
+2. **Profile the drag budget.** `AGENTS.md` sets 60 fps during drag on a mid-tier laptop with no React re-render per pointermove, and M5 closed without a recorded profile. Record performance traces for a 2D anchor drag, a 3D gizmo drag and a direct volume drag, and add the numbers to the baselines above.
+3. **Move the motion layer's Three.js code into `src/scene/`.** `src/ui/MotionLayer.tsx` creates its own renderer, scene, geometry and material, which `AGENTS.md` reserves for the scene layer. Move it behind a subscribe/update class like `ParametricWorkspaceScene`.
+4. **Run the verification in CI.** No workflow runs typecheck, tests, lint and build on push; only the Vercel deployment builds the app. Add a GitHub Actions workflow that uses pnpm.
+5. **Settle on one package manager.** Both `pnpm-lock.yaml` and `package-lock.json` are committed; the README calls pnpm the primary workflow, while `AGENTS.md` lists `npm run` commands. See Open decisions.
+6. **Re-run Lighthouse** on a production build that includes the 2D harmony shapes, and update the baseline.
 
 ## Later: candidates for spec 002
 
@@ -61,7 +63,6 @@ Each needs its own spec in `specs/` before work starts. These come from the READ
 
 ## Open decisions
 
-1. **Symmetry toggle:** implement mirroring for the 2D shapes, or remove the control.
-2. **Pro export sizes:** keep the 4K/8K notice, unlock the sizes for everyone, or hide them until billing exists.
-3. **Package manager:** pnpm only (set `packageManager`, update `AGENTS.md`, delete `package-lock.json`), or keep both lockfiles and check in CI that they agree.
-4. **Spec 002:** which of the candidates above comes next.
+1. **Pro export sizes:** keep the 4K/8K notice, unlock the sizes for everyone, or hide them until billing exists.
+2. **Package manager:** pnpm only (set `packageManager`, update `AGENTS.md`, delete `package-lock.json`), or keep both lockfiles and check in CI that they agree.
+3. **Spec 002:** which of the candidates above comes next.

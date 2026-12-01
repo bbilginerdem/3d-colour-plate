@@ -541,6 +541,15 @@ input[type="range"] {
   cursor: grabbing;
 }
 
+.disc-handle:focus {
+  outline: none;
+}
+
+.disc-handle:focus-visible {
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+
 .handle-label {
   fill: #f7f4ee;
   font-family: "SFMono-Regular", Consolas, monospace;

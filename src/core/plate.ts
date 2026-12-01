@@ -23,7 +23,6 @@ export function createDefaultPlate(overrides: Partial<PlateState> = {}): PlateSt
     hue: { min: 0, max: 360 },
     chroma: { min: 0, max: 0.28 },
     lightness: { min: 0.32, max: 0.82 },
-    symmetry: true,
     shape2d: 'square',
     handles2d: createDisc2dHandles('square'),
     sampler: createSamplerState('ring'),

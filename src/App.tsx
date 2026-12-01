@@ -601,22 +601,6 @@ export default function App() {
 
           <div className="control-group inline-control">
             <div>
-              <strong>Symmetry</strong>
-              <small>Mirror opposite anchors</small>
-            </div>
-            <button
-              type="button"
-              className={`toggle ${state.symmetry ? 'on' : ''}`}
-              aria-label="Toggle symmetry"
-              aria-pressed={state.symmetry}
-              onClick={() => patch({ symmetry: !state.symmetry })}
-            >
-              <span />
-            </button>
-          </div>
-
-          <div className="control-group inline-control">
-            <div>
               <strong>Export legend</strong>
               <small>Values and colour roles</small>
             </div>

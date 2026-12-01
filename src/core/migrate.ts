@@ -92,6 +92,8 @@ export function migratePlateState(value: unknown): PlateState | null {
   if (!schemaVersion) return null
 
   // v1-v4 plates only had the four-anchor square; v5 stores the shape explicitly.
+  // Older plates may also carry `symmetry`, an inert toggle removed on 2026-12-01;
+  // the field is dropped here because the normalised state is built field by field.
   const shape2d =
     schemaVersion >= 5 ? (isDisc2dShape(candidate.shape2d) ? candidate.shape2d : null) : 'square'
   if (!shape2d) return null
@@ -143,7 +145,6 @@ export function migratePlateState(value: unknown): PlateState | null {
     hue: normalizeRange(candidate.hue, 0, 360),
     chroma: normalizeRange(candidate.chroma, 0, 0.35),
     lightness: normalizeRange(candidate.lightness, 0.08, 0.98),
-    symmetry: typeof candidate.symmetry === 'boolean' ? candidate.symmetry : true,
     shape2d,
     handles2d: candidate.handles2d.map((point) => ({
       x: clamp(point.x, -1, 1),

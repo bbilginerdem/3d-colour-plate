@@ -73,7 +73,6 @@ export interface PlateState {
   hue: NumericRange
   chroma: NumericRange
   lightness: NumericRange
-  symmetry: boolean
   shape2d: Disc2dShape
   handles2d: Point2[]
   sampler: SamplerState

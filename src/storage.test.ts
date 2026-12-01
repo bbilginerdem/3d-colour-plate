@@ -95,6 +95,22 @@ describe('legacy persistence and project files', () => {
     expect(state.name).toBe('Legacy local plate')
   })
 
+  it('drops the removed symmetry field from local, share, and project data', async () => {
+    const state = createDefaultPlate({ name: 'With symmetry' })
+    const withSymmetry = { ...state, symmetry: false } as typeof state
+
+    const { values } = installBrowserStub()
+    values.set('kromaweft.current.v1', JSON.stringify(withSymmetry))
+    expect(loadStoredPlate()).toEqual(state)
+    vi.unstubAllGlobals()
+
+    installBrowserStub(`?plate=${await encodeShareState(withSymmetry)}`)
+    expect(await loadInitialPlate()).toEqual(state)
+
+    expect(parseProjectFile(JSON.stringify(withSymmetry))).toEqual(state)
+    expect(parseProjectFile(JSON.stringify(legacyState))).not.toHaveProperty('symmetry')
+  })
+
   it('reads autosaved state synchronously when no share link is present', () => {
     const { values } = installBrowserStub()
     expect(hasSharedPlate()).toBe(false)

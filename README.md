@@ -9,7 +9,7 @@ Kromaweft is a local-first colour-plate studio. It turns a colour field into a r
 1. Choose the **2D spectral wheel** or the **3D workspace**.
 2. In 2D, pick a harmony shape. In 3D, choose the **colour volume** or **parametric graph**, then pick a sampler shape and adjust its parameters or transform.
 3. Move the sampling geometry to discover colours.
-4. Adjust hue, chroma, lightness, colour count, symmetry, background, and legend options.
+4. Adjust hue, chroma, lightness, colour count, background, and legend options.
 5. Review the generated swatches, HEX/OKLCH values, and editable colour roles.
 6. Preview the palette in a sample app interface.
 7. Export the result as a PNG image or editable SVG plate.
@@ -19,6 +19,7 @@ Kromaweft is a local-first colour-plate studio. It turns a colour field into a r
 - Shows a full 0–360° hue wheel with a white neutral centre and vivid outer edge.
 - Nine harmony shapes: Complement Line, Analogous Arc, Triad Triangle, Split Complement, Tetrad Square (default), Tetrad Rectangle, Pentagon, Hexagon, and Star.
 - Dragging any anchor rotates and scales the complete shape as one rigid body; one drag is one undo entry.
+- Anchors are keyboard-operable: Tab to an anchor, then Left/Right rotate and Up/Down resize (Shift for larger steps). Each key press, including a held key, is one undo entry, and screen readers announce each anchor's angle and distance from the centre.
 - Switching shapes keeps the first anchor's angle and distance from the centre.
 - The shape outline and a dot for every sampled colour are drawn on the wheel.
 - Closed shapes wrap around their outline; open shapes (line, arc) sample from end to end. Arcs stay concentric with the wheel.

@@ -3,10 +3,13 @@ import {
   convertDisc2dShape,
   createDisc2dHandles,
   DISC_MAX_RADIUS,
+  DISC_MIN_KEYBOARD_RADIUS,
+  describeDisc2dAnchor,
   disc2dAnchorCount,
   disc2dShapes,
   getDisc2dOutline,
   getDisc2dSamplePoints,
+  nudgeDisc2dHandles,
   transformDisc2dHandles,
 } from './disc2d'
 import { createDefaultPlate, generatePalette, sampleDiscOklch } from './plate'
@@ -79,6 +82,26 @@ describe('2D disc shapes', () => {
     const enlarged = transformDisc2dHandles(star, 0, 3)
     expect(Math.max(...enlarged.map(radius))).toBeCloseTo(DISC_MAX_RADIUS)
     expect(radius(enlarged[1]) / radius(enlarged[0])).toBeCloseTo(0.42)
+  })
+
+  it('rotates and resizes rigidly with keyboard steps', () => {
+    const square = createDisc2dHandles('square', 0, 0.6)
+    const rotated = nudgeDisc2dHandles(square, 90, 1)
+    expect(rotated[0].x).toBeCloseTo(0)
+    expect(rotated[0].y).toBeCloseTo(0.6)
+    expect(describeDisc2dAnchor(rotated[0])).toEqual({ angle: 90, distance: 60 })
+    expect(describeDisc2dAnchor(nudgeDisc2dHandles(square, -5, 1)[0]).angle).toBe(355)
+
+    const grown = nudgeDisc2dHandles(square, 0, 1.1)
+    expect(radius(grown[0])).toBeCloseTo(0.66)
+    expect(Math.max(...nudgeDisc2dHandles(square, 0, 10).map(radius))).toBeCloseTo(DISC_MAX_RADIUS)
+  })
+
+  it('stops keyboard shrinking at a visible minimum size', () => {
+    let star = createDisc2dHandles('star')
+    for (let step = 0; step < 100; step += 1) star = nudgeDisc2dHandles(star, 0, 1 / 1.1)
+    expect(Math.max(...star.map(radius))).toBeCloseTo(DISC_MIN_KEYBOARD_RADIUS)
+    expect(radius(star[1]) / radius(star[0])).toBeCloseTo(0.42)
   })
 
   it('generates palettes from the same points the editor draws', () => {

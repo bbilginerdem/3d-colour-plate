@@ -182,6 +182,30 @@ export function transformDisc2dHandles(
   )
 }
 
+/** Smallest outer-anchor radius reachable with the keyboard, so the shape stays visible. */
+export const DISC_MIN_KEYBOARD_RADIUS = 0.12
+
+/**
+ * Keyboard step: rotates by `degrees` and resizes by `scale` about the centre.
+ * Shrinking stops once the outermost anchor reaches DISC_MIN_KEYBOARD_RADIUS.
+ */
+export function nudgeDisc2dHandles(handles: Point2[], degrees: number, scale: number): Point2[] {
+  const outer = Math.max(0, ...handles.map((handle) => Math.hypot(handle.x, handle.y)))
+  if (outer === 0) return handles
+  const safeScale =
+    outer * scale < DISC_MIN_KEYBOARD_RADIUS ? Math.min(1, DISC_MIN_KEYBOARD_RADIUS / outer) : scale
+  return transformDisc2dHandles(handles, (degrees * Math.PI) / 180, safeScale)
+}
+
+/** Anchor position for assistive text: clockwise angle from the right (0–359°) and distance from the centre in percent of the disc radius. */
+export function describeDisc2dAnchor(handle: Point2): { angle: number; distance: number } {
+  const degrees = Math.round((Math.atan2(handle.y, handle.x) * 180) / Math.PI)
+  return {
+    angle: ((degrees % 360) + 360) % 360,
+    distance: Math.round(Math.hypot(handle.x, handle.y) * 100),
+  }
+}
+
 function interpolate(
   first: Point2,
   second: Point2,
