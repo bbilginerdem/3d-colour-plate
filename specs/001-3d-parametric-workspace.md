@@ -1,5 +1,10 @@
 # Spec 001 — 3D Parametric Sampling Workspace
 
+Status: complete. M1–M7 shipped on 2026-11-29 and 2026-11-30; M6 and M7
+landed together in 4c7bfca. PlateState has since moved to v5 for the 2D
+harmony shapes (5ac8dae), a separate request outside this spec. Follow-up
+work is tracked in ROADMAP.md.
+
 ## Goal
 Replace the ellipse-over-plane with a colour-space graph: labelled axes from
 (0,0,0), visible gamut, and a parametric sampling geometry whose points

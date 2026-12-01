@@ -350,4 +350,4 @@ The current build does not include:
 - Multi-shape layered compositions
 - Freeform anchor deformation
 
-These are deferred so the core geometry-driven colour workflow can be validated first.
+These are deferred so the core geometry-driven colour workflow can be validated first. Planned work, known gaps, and open decisions are in [ROADMAP.md](ROADMAP.md).
