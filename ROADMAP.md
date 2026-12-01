@@ -27,10 +27,10 @@ Baselines, for comparing later work:
 
 ## Now
 
-1. **Clear the critical audit finding.** On 2026-12-01 `pnpm audit` reports 1 critical and 3 moderate advisories, all in build-time tooling under `vite-plugin-pwa > workbox-build > glob`. `pnpm audit --prod` is clean, so the shipped app is not affected.
-   - Critical: cross-spawn 7.0.6, command injection on Windows when spawning batch files ([GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m)), fixed in 7.1.0.
-   - Moderate: glob 11.1.0 ([GHSA-3g3m-2fjr-6pw4](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4)) and minimatch 10.2.6 ([GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249), [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4)).
-   - Done when `pnpm audit` reports no critical or high findings, through an upstream update or a `pnpm.overrides` entry, and the build still emits the same service worker and precache list.
+1. **Clear the remaining audit findings.** The critical cross-spawn advisory ([GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m)) was fixed on 2026-12-01 by moving both lockfiles from cross-spawn 7.0.6 to 7.1.2. `pnpm audit` still reports 3 moderate advisories, all in build-time tooling under `vite-plugin-pwa > workbox-build > glob`; `pnpm audit --prod` is clean, so the shipped app is not affected.
+   - glob 11.1.0 ([GHSA-3g3m-2fjr-6pw4](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4)), fixed in 13.0.7.
+   - minimatch 10.2.6 ([GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249), [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4)), fixed in 11.0.8.
+   - Both fixes are major versions; workbox-build 7.4.1, the latest, requires glob `^11.0.1`. Done when an upstream release or a tested override clears them and the build still emits the same service worker and precache list.
 2. **Wire up or remove the Symmetry toggle.** The "Mirror opposite anchors" switch is saved, shared and migrated, but no code reads `state.symmetry`; it has had no effect since the first commit. Mirroring belongs in `core/disc2d.ts`. Removing the field from PlateState needs a v6 migration and tests (`AGENTS.md`); hiding the control does not. See Open decisions.
 3. **Fix the share-link format in `public/llms.txt`.** It documents `?plate=v4.…`; the app has written `v5.` links since `5ac8dae`.
 4. **Add colour round-trip tests.** `AGENTS.md` lists colour round-trips among the required tests, but `core/color.test.ts` only checks text contrast. Done when a test converts sampled OKLCH colours to sRGB hex and back within a stated tolerance, including hue wrap at 0°/360° and achromatic colours.
