@@ -6,18 +6,18 @@ Last reviewed on 2026-12-01. Specs are in `specs/`, working rules in `AGENTS.md`
 
 Spec 001, the 3D parametric workspace, is complete: all seven milestones shipped on 2026-11-29 and 2026-11-30. After it closed, the 2D wheel gained nine harmony shapes as a separate request, which moved PlateState to schema version 5.
 
-| Work                                                                 | Commit                          | Notes                                                                                     |
-| -------------------------------------------------------------------- | ------------------------------- | ----------------------------------------------------------------------------------------- |
-| M1 Scene scaffolding                                                 | `7b49e75`                       | Axes, grid, camera presets, on-demand rendering, WebGL context-loss fallback to 2D       |
-| M2 Sampler core and presets                                          | `2e3883e`                       | Nine presets, 512-segment arc-length lookup, PlateState v2, one undo entry per drag       |
-| M3 Gamut feedback                                                    | `563a334`                       | Slice planes, correction vectors, CSS/clip policy, swatch badges                          |
-| M4 Formula engine                                                    | `563a334`, `7904d14`            | Whitelisted AST, 200-node cap, numeric-domain validation                                  |
-| M5 Feel and performance                                              | `ed52d9e`, `8839817`, `42ef539` | Motion scrubber, tooltips, reduced motion, hidden-tab pause; drag budget not yet profiled |
-| M6 Colour plane                                                      | `4c7bfca`                       | Landed with M7; v3 plane plates migrate to the volume                                     |
-| M7 Volumetric colour space                                           | `4c7bfca`                       | Hue/lightness/chroma volume, 3D rigid dragging, PlateState v4                             |
-| Expanded preview, use cases, Shadcn/Tailwind tokens, `DESIGN.md`     | `1efd360`                       | Outside spec 001                                                                          |
-| TypeScript 7, faster first load, dialog and UI polish                | `42ef539`                       | Outside spec 001                                                                          |
-| 2D harmony shapes                                                    | `5ac8dae`                       | Outside spec 001; PlateState v5                                                           |
+| Work                                                             | Commit                          | Notes                                                                                     |
+| ---------------------------------------------------------------- | ------------------------------- | ----------------------------------------------------------------------------------------- |
+| M1 Scene scaffolding                                             | `7b49e75`                       | Axes, grid, camera presets, on-demand rendering, WebGL context-loss fallback to 2D        |
+| M2 Sampler core and presets                                      | `2e3883e`                       | Nine presets, 512-segment arc-length lookup, PlateState v2, one undo entry per drag       |
+| M3 Gamut feedback                                                | `563a334`                       | Slice planes, correction vectors, CSS/clip policy, swatch badges                          |
+| M4 Formula engine                                                | `563a334`, `7904d14`            | Whitelisted AST, 200-node cap, numeric-domain validation                                  |
+| M5 Feel and performance                                          | `ed52d9e`, `8839817`, `42ef539` | Motion scrubber, tooltips, reduced motion, hidden-tab pause; drag budget not yet profiled |
+| M6 Colour plane                                                  | `4c7bfca`                       | Landed with M7; v3 plane plates migrate to the volume                                     |
+| M7 Volumetric colour space                                       | `4c7bfca`                       | Hue/lightness/chroma volume, 3D rigid dragging, PlateState v4                             |
+| Expanded preview, use cases, Shadcn/Tailwind tokens, `DESIGN.md` | `1efd360`                       | Outside spec 001                                                                          |
+| TypeScript 7, faster first load, dialog and UI polish            | `42ef539`                       | Outside spec 001                                                                          |
+| 2D harmony shapes                                                | `5ac8dae`                       | Outside spec 001; PlateState v5                                                           |
 
 Baselines, for comparing later work:
 
