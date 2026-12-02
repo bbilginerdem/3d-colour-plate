@@ -1,6 +1,6 @@
 # Roadmap
 
-Last reviewed on 2026-12-01. Specs are in `specs/`, working rules in `AGENTS.md`, and the feature list in `README.md`.
+Last reviewed on 2026-12-02. Specs are in `specs/`, working rules in `AGENTS.md`, and the feature list in `README.md`.
 
 ## Where the project stands
 
@@ -46,7 +46,20 @@ Baselines, for comparing later work:
 5. **Settle on one package manager.** Both `pnpm-lock.yaml` and `package-lock.json` are committed; the README calls pnpm the primary workflow, while `AGENTS.md` lists `npm run` commands. See Open decisions.
 6. **Re-run Lighthouse** on a production build that includes the 2D harmony shapes, and update the baseline.
 
-## Later: candidates for spec 002
+## Spec 002: mobile apps (active)
+
+[Spec 002](specs/002-mobile-capacitor.md), written on 2026-12-02, ships iOS and Android apps by wrapping the existing Vite build in Capacitor, with the web app and PWA unchanged. Its six milestones run one per session:
+
+- **M1 Touch parity:** depth moves, marker inspection, larger touch targets and safe areas on the web.
+- **M2 Platform adapter:** saving, sharing and storage behind `src/platform/`, with no web behaviour change.
+- **M3 Android shell.**
+- **M4 iOS shell.**
+- **M5 Deep links:** `?plate=` links open the app.
+- **M6 Store release.**
+
+M1 and M2 are web-only and need no decisions. Before M3, the owner picks the app ID, the store name and the canonical share domain, and opens the developer accounts (spec 002, Decisions needed before M3).
+
+## Later: candidates for spec 003
 
 Each needs its own spec in `specs/` before work starts. These come from the README's prototype boundaries and spec 001's non-goals.
 
@@ -63,6 +76,6 @@ Each needs its own spec in `specs/` before work starts. These come from the READ
 
 ## Open decisions
 
-1. **Pro export sizes:** keep the 4K/8K notice, unlock the sizes for everyone, or hide them until billing exists.
+1. **Pro export sizes:** keep the 4K/8K notice, unlock the sizes for everyone, or hide them until billing exists. Spec 002 hides them in the native apps either way.
 2. **Package manager:** pnpm only (set `packageManager`, update `AGENTS.md`, delete `package-lock.json`), or keep both lockfiles and check in CI that they agree.
-3. **Spec 002:** which of the candidates above comes next.
+3. **Spec 002 inputs before M3:** app ID, store name, canonical share domain (the Vercel subdomain or a custom domain) and developer accounts.
