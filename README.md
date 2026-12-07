@@ -27,6 +27,13 @@ Kromaweft is a local-first colour-plate studio. It turns a colour field into a r
 - Hue, chroma, and lightness controls reshape the underlying field and generated palette.
 - The canvas field and generated swatches use the same OKLCH sampling function, so an anchor represents the colour shown beneath it.
 
+### Optimal choices
+
+- Scores the current palette for coherence (0–100) and names the harmony method its hues follow: monochromatic, analogous, complementary, split complementary, triadic, tetradic, square, accented analogous, pentadic, or hexadic.
+- The score combines hue fit to the method, lightness range and evenness, chroma balance, separation of the closest two colours, and sRGB gamut fit.
+- "Suggest optimal placements" searches placements for the current ranges and colour count and offers the best one per harmony method. In 2D it tries every disc shape, rotation, and size; in 3D it moves, turns, and resizes the current sampler.
+- The search is deterministic, and applying a suggestion is a single undo entry.
+
 ### 3D workspace
 
 #### Colour volume
@@ -35,6 +42,7 @@ Kromaweft is a local-first colour-plate studio. It turns a colour field into a r
 - Fills the volume with transparent chroma slices and a 3D bounding box inside the original XYZ graph.
 - Keeps the labelled axes, grid, origin, and familiar Iso/Top/Front camera design visible.
 - Drags a closed rigid shape through all three dimensions; its samples generate the palette.
+- The shape is drawn exactly where the palette is sampled, including when it is moved or rotated.
 - Uses camera-facing direct dragging plus Shift-drag for guaranteed back/forward depth, alongside the full transform gizmo and numeric X/Y/Z controls.
 - Uses empty-space orbit plus Iso, Top, Front, and Frame camera controls.
 - Hides graph-only gamut slices and correction vectors while volume mode is active.
@@ -69,6 +77,9 @@ Kromaweft is a local-first colour-plate studio. It turns a colour field into a r
 
 - Motion scrubber with play/pause and 0.25×–2× speed controls.
 - Hover tooltips show marker role, HEX, and OKLCH values.
+- Discrete 3D changes (presets, suggestions, undo, typed values, colour count) ease into place: the curve morphs, markers glide and recolour, and camera presets swing along an arc. Drags and playback stay immediate.
+- Sample markers shed short-lived particles in their own colours on each 3D change, and the cursor trail steps evenly through the current palette.
+- Reduced-motion preferences turn the transitions, particles, and colour cycling off.
 - Reduced-motion preferences disable autoplay while preserving manual scrubbing.
 - Render tessellation is reduced without changing the 512-segment sampling lookup.
 - Device pixel ratio remains capped at 2.
@@ -85,6 +96,7 @@ Kromaweft is a local-first colour-plate studio. It turns a colour field into a r
 - Shows HEX and OKLCH values for each colour.
 - Applies the active roles to a live sample dashboard/interface.
 - Click the preview to expand it into a large desktop or mobile layout.
+- A Mona Lisa study maps the painting's tones onto the palette from dark to light. Each palette change sends its colours through the painting, and Cycle keeps them moving.
 - Designer use-case cards explain how to choose palettes for SaaS, editorial, commerce, and wellness products.
 
 ### Editing and organisation
@@ -179,9 +191,11 @@ src/
     disc2d.ts            2D harmony shapes, rigid transforms, and wheel sampling
     formula.ts           Whitelisted formula parser and evaluator for custom samplers
     gamut.ts             Gamut classification, slice planes, and correction vectors
+    gradientMap.ts       Palette gradient-map tables and tone painting for the portrait
+    harmony.ts           Harmony templates, coherence scoring, and optimal placement search
     history.ts           Pure transactional undo/redo helpers
     migrate.ts           PlateState v1–v4 → v5 migration and validation
-    motion.ts            Deterministic phase advancement and speed normalisation
+    motion.ts            Deterministic phase advancement, speed normalisation, and tween helpers
     volume.ts            Hue/lightness/chroma volume sampling and 3D constraints
     plate.ts             Plate state, palette generation, presets, and randomisation
     presets.ts           Nine parametric sampler presets and intent descriptions
@@ -191,13 +205,17 @@ src/
     useCases.ts          Designer use-case starter plates
   scene/
     ColourVolumeField.ts Transparent chroma-slice volume and bounding box
+    MarkerParticles.ts   Allocation-free particles shed by the sample markers
     ParametricWorkspaceScene.ts  Three.js graph/volume, sampler, dragging, gizmo, and lifecycle
     RenderScheduler.ts    Coalesced on-demand animation-frame scheduler
     cameraPresets.ts      Camera preset and framing maths
+    particleSprite.ts     Round sprite texture shared by the particle layers
   ui/
     DiscShapeControls.tsx 2D harmony shape picker
     FormulaControls.tsx   Custom-formula editor with inline validation
+    MonaLisaPanel.tsx     Mona Lisa recoloured live with the palette
     MotionLayer.tsx       Ambient palette particles (loaded after first interaction)
+    OptimalChoices.tsx    Coherence score and optimal placement suggestions
     ParametricWorkspace.tsx  React shell for the imperative 3D scene
     SamplerControls.tsx   Preset, parameter, transform, and sampling controls
     Workspace3D.tsx       Lazy 3D entry: gamut overlays and motion playback
@@ -210,6 +228,8 @@ src/
     PresetGallery.tsx    Editable starter plates
     PreviewModal.tsx     Expanded desktop/mobile palette preview
     UseCaseGallery.tsx   Designer use-case cards
+  assets/
+    mona-lisa.jpg        Public-domain reproduction (Leonardo da Vinci, c. 1503–1519; Wikimedia Commons)
   App.tsx                Workspace layout, controls, history, library, and exports
   exportPlate.ts         SVG and PNG plate generation
   storage.ts             Local persistence, compressed share URLs, and project files

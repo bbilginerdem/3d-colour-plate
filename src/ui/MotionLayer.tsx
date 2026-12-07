@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
 import { paletteIndexForSeed } from '../core/motion'
 import type { PlateColor } from '../core/types'
+import { createParticleSprite } from '../scene/particleSprite'
 import { usePrefersReducedMotion } from './usePrefersReducedMotion'
 
 interface MotionLayerProps {
@@ -9,6 +10,9 @@ interface MotionLayerProps {
 }
 
 const MAX_PARTICLES = 180
+// Successive particles step through the palette by the golden ratio, so every
+// chosen colour shows up evenly instead of by chance.
+const GOLDEN_STEP = 0.61803398875
 const FALLBACK_COLOUR = new THREE.Color('#f7f4ee')
 
 export function MotionLayer({ colors }: MotionLayerProps) {
@@ -42,7 +46,7 @@ export function MotionLayer({ colors }: MotionLayerProps) {
     camera.position.z = 5
 
     const positions = new Float32Array(MAX_PARTICLES * 3)
-    const colourValues = new Float32Array(MAX_PARTICLES * 3)
+    const colourValues = new Float32Array(MAX_PARTICLES * 4)
     const colourSeeds = new Float32Array(MAX_PARTICLES)
     const velocities = new Float32Array(MAX_PARTICLES * 3)
     const lives = new Float32Array(MAX_PARTICLES)
@@ -51,14 +55,17 @@ export function MotionLayer({ colors }: MotionLayerProps) {
 
     const geometry = new THREE.BufferGeometry()
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3))
-    geometry.setAttribute('color', new THREE.BufferAttribute(colourValues, 3))
+    geometry.setAttribute('color', new THREE.BufferAttribute(colourValues, 4))
+    // Opaque round sprites with per-particle alpha keep each palette colour true;
+    // additive blending washed light colours out and hid dark ones.
+    const sprite = createParticleSprite()
     const material = new THREE.PointsMaterial({
-      size: 4,
+      size: 8,
+      map: sprite,
       vertexColors: true,
       transparent: true,
-      opacity: 0.78,
+      depthTest: false,
       depthWrite: false,
-      blending: THREE.AdditiveBlending,
       sizeAttenuation: false,
     })
     const points = new THREE.Points(geometry, material)
@@ -70,6 +77,7 @@ export function MotionLayer({ colors }: MotionLayerProps) {
     let hidden = document.hidden
     let lastTrail = 0
     let cursor = 0
+    let spawned = 0
     let magnetic: HTMLElement | null = null
 
     const resize = () => {
@@ -105,13 +113,16 @@ export function MotionLayer({ colors }: MotionLayerProps) {
         velocities[offset] = Math.cos(angle) * speed
         velocities[offset + 1] = Math.sin(angle) * speed
         velocities[offset + 2] = 0
-        colourSeeds[slot] = Math.random()
+        colourSeeds[slot] = (spawned * GOLDEN_STEP) % 1
+        spawned += 1
         const colour = palette.length
           ? palette[paletteIndexForSeed(colourSeeds[slot], palette.length)]
           : FALLBACK_COLOUR
-        colourValues[offset] = colour.r
-        colourValues[offset + 1] = colour.g
-        colourValues[offset + 2] = colour.b
+        const rgba = slot * 4
+        colourValues[rgba] = colour.r
+        colourValues[rgba + 1] = colour.g
+        colourValues[rgba + 2] = colour.b
+        colourValues[rgba + 3] = 1
         maxLives[slot] = 0.35 + Math.random() * 0.45
         lives[slot] = maxLives[slot]
       }
@@ -133,9 +144,11 @@ export function MotionLayer({ colors }: MotionLayerProps) {
         active = true
         lives[index] -= delta
         const offset = index * 3
+        const rgba = index * 4
         if (lives[index] <= 0) {
           positions[offset] = 10000
           positions[offset + 1] = 10000
+          colourValues[rgba + 3] = 0
           continue
         }
         positions[offset] += velocities[offset] * delta * 60
@@ -146,9 +159,11 @@ export function MotionLayer({ colors }: MotionLayerProps) {
         const colour = palette.length
           ? palette[paletteIndexForSeed(colourSeeds[index], palette.length)]
           : FALLBACK_COLOUR
-        colourValues[offset] = colour.r * fade
-        colourValues[offset + 1] = colour.g * fade
-        colourValues[offset + 2] = colour.b * fade
+        // Live particles follow the palette, so they recolour as colours are chosen.
+        colourValues[rgba] = colour.r
+        colourValues[rgba + 1] = colour.g
+        colourValues[rgba + 2] = colour.b
+        colourValues[rgba + 3] = fade
       }
 
       geometry.attributes.position.needsUpdate = true
@@ -222,6 +237,7 @@ export function MotionLayer({ colors }: MotionLayerProps) {
       resetMagnetic()
       geometry.dispose()
       material.dispose()
+      sprite?.dispose()
       renderer.dispose()
       renderer.domElement.remove()
     }

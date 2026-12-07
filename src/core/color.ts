@@ -124,6 +124,11 @@ export function oklchToOklab(oklch: OklchTuple): Vec3 {
   return [coords[0] ?? 0, coords[1] ?? 0, coords[2] ?? oklch[0]]
 }
 
+/** Rec. 709 luma (0–255) of gamma-encoded sRGB bytes; the tonal value an image pixel maps from. */
+export function srgbLuma(red: number, green: number, blue: number) {
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+}
+
 export function textColorFor(lightness: number) {
   return lightness > 0.62 ? '#151417' : '#f7f4ee'
 }
@@ -150,9 +155,17 @@ export function shiftLightness(color: OklchTuple, amount: number): OklchTuple {
   return [clamp(color[0] + amount, 0, 1), color[1], color[2]]
 }
 
-function hueDistance(first: number, second: number) {
+/** Shortest angular distance between two hues, in degrees (0–180). */
+export function hueDistance(first: number, second: number) {
   const distance = Math.abs(normalizeHue(first) - normalizeHue(second))
   return Math.min(distance, 360 - distance)
+}
+
+/** Euclidean OKLab distance between two OKLCH colours (law of cosines on the hue angle). */
+export function deltaEOk(first: OklchTuple, second: OklchTuple) {
+  const hue = ((first[2] - second[2]) * Math.PI) / 180
+  const chromaSquared = first[1] ** 2 + second[1] ** 2 - 2 * first[1] * second[1] * Math.cos(hue)
+  return Math.hypot(first[0] - second[0], Math.sqrt(Math.max(0, chromaSquared)))
 }
 
 export function assignRoles(colors: MappedColor[]): PlateColor[] {

@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js'
+import { buffersDiffer, easeInOutCubic, lerpInto, tweenProgress } from '../core/motion'
 import {
   getSamplerBounds,
   getSamplerCurvePoints,
@@ -29,6 +30,7 @@ import {
   getFrameCameraPosition,
   type Vec3,
 } from './cameraPresets'
+import { MarkerParticles } from './MarkerParticles'
 import { RenderScheduler } from './RenderScheduler'
 
 export type WorkspaceSceneEvent =
@@ -57,6 +59,7 @@ export interface SceneDiagnostics {
   curveSegments: number
   hidden: boolean
   pulsing: boolean
+  tweening: boolean
 }
 
 const AXIS_LENGTH = 3.2
@@ -67,6 +70,18 @@ const VOLUME_HALF_WIDTH = 2.2
 const VOLUME_HALF_HEIGHT = 1.6
 const VOLUME_HALF_DEPTH = 1.2
 const VOLUME_DEPTH = 0.06
+// Scene units travelled per unit of sampler position, per axis.
+const VOLUME_DRAG_X = VOLUME_HALF_WIDTH * VOLUME_SHAPE_SCALE
+const VOLUME_DRAG_Y = VOLUME_HALF_HEIGHT * VOLUME_SHAPE_SCALE
+const VOLUME_DRAG_Z = VOLUME_HALF_DEPTH * VOLUME_SHAPE_SCALE
+const SHAPE_FILL_OPACITY = 0.07
+/** Duration of the transition between two sampler or camera states. */
+const TWEEN_MS = 520
+/** Updates arriving faster than this are a live gesture and apply without a transition. */
+const STREAM_GAP_MS = 140
+/** Particles each marker sheds on a discrete change, and the trail rate during live gestures. */
+const BURST_PARTICLES = 6
+const TRAIL_INTERVAL_MS = 80
 
 export class ParametricWorkspaceScene {
   private readonly container: HTMLElement
@@ -80,6 +95,9 @@ export class ParametricWorkspaceScene {
   private readonly listeners = new Set<WorkspaceSceneListener>()
   private readonly selectionHelper: THREE.Box3Helper
   private readonly graphGroup = new THREE.Group()
+  // Maps the normalised colour volume (±1 per axis) to its box in the scene, so the
+  // sampler below it is positioned, rotated and scaled exactly as core samples it.
+  private readonly volumeFrame = new THREE.Group()
   private readonly samplerTransformGroup = new THREE.Group()
   private readonly samplerGroup = new THREE.Group()
   private readonly gamutGroup = new THREE.Group()
@@ -125,6 +143,44 @@ export class ParametricWorkspaceScene {
   private transformDragging = false
   private reducedMotion = false
   private pulseStart = 0
+  // Transition buffers are allocated once; the frame loop only blends between them.
+  private readonly curveFrom = new Float32Array((CURVE_SEGMENTS + 1) * 3)
+  private readonly curveTo = new Float32Array((CURVE_SEGMENTS + 1) * 3)
+  private readonly markerFrom = new Float32Array(MAX_MARKERS * 3)
+  private readonly markerTo = new Float32Array(MAX_MARKERS * 3)
+  private readonly markerNow = new Float32Array(MAX_MARKERS * 3)
+  private readonly colourFrom = new Float32Array(MAX_MARKERS * 3)
+  private readonly colourTo = new Float32Array(MAX_MARKERS * 3)
+  private readonly colourNow = new Float32Array(MAX_MARKERS * 3)
+  private readonly markerScaleFrom = new Float32Array(MAX_MARKERS)
+  private readonly markerScaleNow = new Float32Array(MAX_MARKERS)
+  private readonly groupFromPosition = new THREE.Vector3()
+  private readonly groupToPosition = new THREE.Vector3()
+  private readonly groupFromQuaternion = new THREE.Quaternion()
+  private readonly groupToQuaternion = new THREE.Quaternion()
+  private readonly frameFromScale = new THREE.Vector3(1, 1, 1)
+  private readonly frameToScale = new THREE.Vector3(1, 1, 1)
+  private groupFromScale = 1
+  private groupToScale = 1
+  private tweenStart = 0
+  private tweenCurve = false
+  private tweenTransform = false
+  private tweenShapeFill = false
+  private curveCount = 0
+  private lastSamplerUpdate = 0
+  private readonly cameraFromDirection = new THREE.Vector3()
+  private readonly cameraToDirection = new THREE.Vector3()
+  private readonly cameraDirection = new THREE.Vector3()
+  private readonly cameraArc = new THREE.Quaternion()
+  private readonly cameraStep = new THREE.Quaternion()
+  private readonly cameraFromTarget = new THREE.Vector3()
+  private readonly cameraToTarget = new THREE.Vector3()
+  private cameraFromDistance = 1
+  private cameraToDistance = 1
+  private cameraTweenStart = 0
+  private readonly particles = new MarkerParticles()
+  private particleTime = 0
+  private lastTrail = 0
 
   constructor(container: HTMLElement, initialPreset: CameraPreset = 'iso') {
     this.container = container
@@ -159,7 +215,8 @@ export class ParametricWorkspaceScene {
 
     this.scene.add(this.graphGroup)
     this.scene.add(this.volumeField.group)
-    this.scene.add(this.samplerTransformGroup)
+    this.scene.add(this.volumeFrame)
+    this.volumeFrame.add(this.samplerTransformGroup)
     this.samplerTransformGroup.add(this.samplerGroup)
 
     this.createGrid()
@@ -175,7 +232,7 @@ export class ParametricWorkspaceScene {
       new THREE.MeshBasicMaterial({
         color: '#f7f4ee',
         transparent: true,
-        opacity: 0.07,
+        opacity: SHAPE_FILL_OPACITY,
         side: THREE.DoubleSide,
         depthWrite: false,
       }),
@@ -210,6 +267,7 @@ export class ParametricWorkspaceScene {
     this.markers.renderOrder = 5
     this.markers.frustumCulled = false
     this.samplerGroup.add(this.markers)
+    this.samplerGroup.add(this.particles.points)
 
     for (let index = 0; index < MAX_MARKERS; index += 1) {
       const label = this.createTextSprite(
@@ -427,16 +485,16 @@ export class ParametricWorkspaceScene {
     if (this.sampler?.field === 'volume') {
       return {
         position: [
-          this.samplerTransformGroup.position.x / VOLUME_HALF_WIDTH,
-          this.samplerTransformGroup.position.y / VOLUME_HALF_HEIGHT,
-          this.samplerTransformGroup.position.z / VOLUME_HALF_DEPTH,
+          this.samplerTransformGroup.position.x / VOLUME_SHAPE_SCALE,
+          this.samplerTransformGroup.position.y / VOLUME_SHAPE_SCALE,
+          this.samplerTransformGroup.position.z / VOLUME_SHAPE_SCALE,
         ],
         rotation: [
           THREE.MathUtils.radToDeg(this.samplerTransformGroup.rotation.x),
           THREE.MathUtils.radToDeg(this.samplerTransformGroup.rotation.y),
           THREE.MathUtils.radToDeg(this.samplerTransformGroup.rotation.z),
         ],
-        scale: this.samplerTransformGroup.scale.x / (VOLUME_SHAPE_SCALE * VOLUME_HALF_HEIGHT),
+        scale: this.samplerTransformGroup.scale.x / VOLUME_SHAPE_SCALE,
       }
     }
     return {
@@ -456,26 +514,21 @@ export class ParametricWorkspaceScene {
 
   private applyTransform(transform: SamplerTransform) {
     if (this.sampler?.field === 'volume') {
+      this.volumeFrame.scale.set(VOLUME_HALF_WIDTH, VOLUME_HALF_HEIGHT, VOLUME_HALF_DEPTH)
       this.samplerTransformGroup.position.set(
-        transform.position[0] * VOLUME_HALF_WIDTH,
-        transform.position[1] * VOLUME_HALF_HEIGHT,
-        transform.position[2] * VOLUME_HALF_DEPTH,
+        transform.position[0] * VOLUME_SHAPE_SCALE,
+        transform.position[1] * VOLUME_SHAPE_SCALE,
+        transform.position[2] * VOLUME_SHAPE_SCALE,
       )
       this.samplerTransformGroup.rotation.set(
         THREE.MathUtils.degToRad(transform.rotation[0]),
         THREE.MathUtils.degToRad(transform.rotation[1]),
         THREE.MathUtils.degToRad(transform.rotation[2]),
       )
-      this.samplerTransformGroup.scale.setScalar(
-        transform.scale * VOLUME_SHAPE_SCALE * VOLUME_HALF_HEIGHT,
-      )
-      this.samplerGroup.scale.set(
-        VOLUME_HALF_WIDTH / VOLUME_HALF_HEIGHT,
-        1,
-        VOLUME_HALF_DEPTH / VOLUME_HALF_HEIGHT,
-      )
+      this.samplerTransformGroup.scale.setScalar(transform.scale * VOLUME_SHAPE_SCALE)
       return
     }
+    this.volumeFrame.scale.set(1, 1, 1)
     this.samplerTransformGroup.position.fromArray(transform.position)
     this.samplerTransformGroup.rotation.set(
       THREE.MathUtils.degToRad(transform.rotation[0]),
@@ -483,7 +536,6 @@ export class ParametricWorkspaceScene {
       THREE.MathUtils.degToRad(transform.rotation[2]),
     )
     this.samplerTransformGroup.scale.setScalar(transform.scale)
-    this.samplerGroup.scale.set(1, 1, 1)
   }
 
   private readonly onTransformDragging = (event: { value: unknown }) => {
@@ -520,6 +572,8 @@ export class ParametricWorkspaceScene {
 
   private readonly onOrbitStart = () => {
     this.orbiting = true
+    // The user takes over the camera from wherever the transition has brought it.
+    this.cameraTweenStart = 0
     this.clearMarkerHover()
   }
 
@@ -565,6 +619,9 @@ export class ParametricWorkspaceScene {
   }
 
   private readonly onPointerDown = (event: PointerEvent) => {
+    // A gesture starts from where the sampler will end up, not from mid-transition.
+    // This capture-phase listener runs before the transform gizmo records its start pose.
+    this.finishSamplerTween()
     if (
       event.button !== 0 ||
       this.sampler?.field !== 'volume' ||
@@ -577,7 +634,7 @@ export class ParametricWorkspaceScene {
     this.updatePointer(event)
     if (!this.intersectSampler()) return
     this.camera.getWorldDirection(this.dragNormal)
-    this.dragCenter.copy(this.samplerTransformGroup.position)
+    this.samplerTransformGroup.getWorldPosition(this.dragCenter)
     this.dragPlane.setFromNormalAndCoplanarPoint(this.dragNormal, this.dragCenter)
     if (!this.raycaster.ray.intersectPlane(this.dragPlane, this.dragPoint)) return
 
@@ -629,15 +686,16 @@ export class ParametricWorkspaceScene {
           dragSampler,
           0,
           0,
-          ((event.clientY - this.volumeDrag.startClientY) / this.container.clientHeight) * 2,
+          (((event.clientY - this.volumeDrag.startClientY) / this.container.clientHeight) * 2) /
+            VOLUME_SHAPE_SCALE,
         )
       } else {
         if (!this.raycaster.ray.intersectPlane(this.dragPlane, this.dragPoint)) return
         transform = translateSamplerOnVolume(
           dragSampler,
-          (this.dragPoint.x - this.volumeDrag.startPoint.x) / VOLUME_HALF_WIDTH,
-          (this.dragPoint.y - this.volumeDrag.startPoint.y) / VOLUME_HALF_HEIGHT,
-          (this.dragPoint.z - this.volumeDrag.startPoint.z) / VOLUME_HALF_DEPTH,
+          (this.dragPoint.x - this.volumeDrag.startPoint.x) / VOLUME_DRAG_X,
+          (this.dragPoint.y - this.volumeDrag.startPoint.y) / VOLUME_DRAG_Y,
+          (this.dragPoint.z - this.volumeDrag.startPoint.z) / VOLUME_DRAG_Z,
         )
       }
       if (!transform) return
@@ -687,6 +745,9 @@ export class ParametricWorkspaceScene {
   setReducedMotion(reduced: boolean) {
     this.reducedMotion = reduced
     if (reduced) {
+      this.finishSamplerTween()
+      this.finishCameraTween()
+      this.particles.clear()
       this.pulseStart = 0
       this.curveLine.material.opacity = 0.92
       this.markers.material.opacity = 1
@@ -694,12 +755,168 @@ export class ParametricWorkspaceScene {
     }
   }
 
+  /** Writes the sampler transition at eased progress `amount` (1 = settled). */
+  private applySamplerFrame(amount: number) {
+    if (this.tweenCurve) {
+      const positions = this.curveLine.geometry.attributes.position as THREE.BufferAttribute
+      lerpInto(positions.array as Float32Array, this.curveFrom, this.curveTo, amount)
+      positions.needsUpdate = true
+    }
+    const count = this.markers.count
+    lerpInto(this.markerNow, this.markerFrom, this.markerTo, amount, count * 3)
+    lerpInto(this.colourNow, this.colourFrom, this.colourTo, amount, count * 3)
+    for (let index = 0; index < count; index += 1) {
+      const offset = index * 3
+      const x = this.markerNow[offset]
+      const y = this.markerNow[offset + 1]
+      const z = this.markerNow[offset + 2]
+      const scale = this.markerScaleFrom[index] + (1 - this.markerScaleFrom[index]) * amount
+      this.markerScaleNow[index] = scale
+      this.instanceMatrix.makeScale(scale, scale, scale).setPosition(x, y, z)
+      this.markers.setMatrixAt(index, this.instanceMatrix)
+      this.markerColor.setRGB(
+        this.colourNow[offset],
+        this.colourNow[offset + 1],
+        this.colourNow[offset + 2],
+      )
+      this.markers.setColorAt(index, this.markerColor)
+      this.markerLabels[index]?.position.set(x, y + 0.14, z)
+    }
+    this.markers.instanceMatrix.needsUpdate = true
+    if (this.markers.instanceColor) this.markers.instanceColor.needsUpdate = true
+    if (this.tweenTransform) {
+      this.samplerTransformGroup.position.lerpVectors(
+        this.groupFromPosition,
+        this.groupToPosition,
+        amount,
+      )
+      this.samplerTransformGroup.quaternion.slerpQuaternions(
+        this.groupFromQuaternion,
+        this.groupToQuaternion,
+        amount,
+      )
+      this.samplerTransformGroup.scale.setScalar(
+        this.groupFromScale + (this.groupToScale - this.groupFromScale) * amount,
+      )
+      this.volumeFrame.scale.lerpVectors(this.frameFromScale, this.frameToScale, amount)
+    }
+    this.shapeMesh.material.opacity = this.tweenShapeFill
+      ? SHAPE_FILL_OPACITY * amount
+      : SHAPE_FILL_OPACITY
+  }
+
+  /** Sheds particles from every marker in the marker's target colour. */
+  private emitMarkerParticles(now: number, perMarker: number, speed: number) {
+    if (!this.particles.active) this.particleTime = now
+    for (let index = 0; index < this.markers.count; index += 1) {
+      const offset = index * 3
+      this.particles.emit(
+        this.markerTo[offset],
+        this.markerTo[offset + 1],
+        this.markerTo[offset + 2],
+        this.colourTo[offset],
+        this.colourTo[offset + 1],
+        this.colourTo[offset + 2],
+        perMarker,
+        speed,
+      )
+    }
+  }
+
+  private settleSamplerTween() {
+    this.tweenStart = 0
+    this.tweenShapeFill = false
+    // Marker picking tests against a cached sphere; refresh it once markers rest.
+    this.markers.computeBoundingSphere()
+  }
+
+  private finishSamplerTween() {
+    if (this.tweenStart === 0) return
+    this.applySamplerFrame(1)
+    this.settleSamplerTween()
+    this.requestRender()
+  }
+
+  private stepSamplerTween(now: number) {
+    const progress = tweenProgress(now, this.tweenStart, TWEEN_MS)
+    this.applySamplerFrame(easeInOutCubic(progress))
+    if (progress < 1) return true
+    this.settleSamplerTween()
+    return false
+  }
+
+  private applyCameraFrame(amount: number) {
+    this.controls.target.lerpVectors(this.cameraFromTarget, this.cameraToTarget, amount)
+    // Swing the view direction along an arc so the camera keeps its distance.
+    this.cameraStep.identity().slerp(this.cameraArc, amount)
+    this.cameraDirection.copy(this.cameraFromDirection).applyQuaternion(this.cameraStep)
+    const distance =
+      this.cameraFromDistance + (this.cameraToDistance - this.cameraFromDistance) * amount
+    this.camera.position.copy(this.controls.target).addScaledVector(this.cameraDirection, distance)
+    this.camera.lookAt(this.controls.target)
+  }
+
+  private finishCameraTween() {
+    if (this.cameraTweenStart === 0) return
+    this.cameraTweenStart = 0
+    this.applyCameraFrame(1)
+    this.controls.update()
+    this.requestRender()
+  }
+
+  private stepCameraTween(now: number) {
+    const progress = tweenProgress(now, this.cameraTweenStart, TWEEN_MS)
+    this.applyCameraFrame(easeInOutCubic(progress))
+    if (progress < 1) return true
+    this.cameraTweenStart = 0
+    return false
+  }
+
+  /** Moves the camera to `position` looking at `target`, animated unless motion is reduced. */
+  private moveCamera(position: Vec3, target: Vec3) {
+    this.cameraFromTarget.copy(this.controls.target)
+    this.cameraToTarget.fromArray(target)
+    this.cameraFromDirection.copy(this.camera.position).sub(this.cameraFromTarget)
+    this.cameraToDirection.fromArray(position).sub(this.cameraToTarget)
+    this.cameraFromDistance = this.cameraFromDirection.length()
+    this.cameraToDistance = this.cameraToDirection.length()
+    const animate =
+      !this.reducedMotion &&
+      !this.hidden &&
+      this.sampler !== null &&
+      this.cameraFromDistance > 0.001 &&
+      this.cameraToDistance > 0.001
+    if (!animate) {
+      this.cameraTweenStart = 0
+      this.controls.target.fromArray(target)
+      this.camera.position.fromArray(position)
+      this.camera.lookAt(this.controls.target)
+      this.controls.update()
+      this.requestRender()
+      return
+    }
+    this.cameraFromDirection.divideScalar(this.cameraFromDistance)
+    this.cameraToDirection.divideScalar(this.cameraToDistance)
+    this.cameraArc.setFromUnitVectors(this.cameraFromDirection, this.cameraToDirection)
+    this.cameraTweenStart = performance.now()
+    this.requestRender()
+  }
+
   private readonly renderFrame = () => {
     if (this.disposed || this.contextLost || this.hidden) return false
+    const now = performance.now()
+    let tweening = false
+    if (this.cameraTweenStart > 0) tweening = this.stepCameraTween(now)
+    if (this.tweenStart > 0) tweening = this.stepSamplerTween(now) || tweening
+    if (this.particles.active) {
+      const delta = Math.min(0.05, (now - this.particleTime) / 1000)
+      this.particleTime = now
+      tweening = this.particles.step(delta) || tweening
+    }
     const controlsChanged = this.controls.update()
     let pulsing = false
     if (this.pulseStart > 0) {
-      const progress = (performance.now() - this.pulseStart) / 420
+      const progress = (now - this.pulseStart) / 420
       if (progress >= 1) {
         this.pulseStart = 0
         this.curveLine.material.opacity = 0.92
@@ -715,7 +932,7 @@ export class ParametricWorkspaceScene {
     }
     this.renderer.render(this.scene, this.camera)
     this.renderCount += 1
-    return controlsChanged || pulsing
+    return controlsChanged || pulsing || tweening
   }
 
   private readonly requestRender = () => {
@@ -829,7 +1046,20 @@ export class ParametricWorkspaceScene {
     correctionVectors: CorrectionVector[],
   ) {
     if (this.disposed) return
+    const now = performance.now()
+    const dragging = this.transformDragging || this.volumeDrag !== null
+    // Discrete changes (presets, undo, typed values, suggestions) ease into place;
+    // the first state, drags and other rapid streams apply at once.
+    const animate =
+      this.sampler !== null &&
+      !this.reducedMotion &&
+      !this.hidden &&
+      !this.contextLost &&
+      !dragging &&
+      now - this.lastSamplerUpdate > STREAM_GAP_MS
+    this.lastSamplerUpdate = now
     const fieldChanged = this.sampler?.field !== sampler.field
+    const initial = this.sampler === null
     this.sampler = sampler
     const volumeMode = sampler.field === 'volume'
     this.container.dataset.field = sampler.field
@@ -852,14 +1082,29 @@ export class ParametricWorkspaceScene {
         ? '3D volumetric colour workspace with hue, lightness, and chroma axes'
         : '3D parametric colour workspace with labelled axes',
     )
-    if (fieldChanged) this.setCameraPreset('iso')
+    if (fieldChanged && !initial) this.setCameraPreset('iso')
 
     const curvePoints = getSamplerCurvePoints(sampler, CURVE_SEGMENTS)
     const positions = this.curveLine.geometry.attributes.position as THREE.BufferAttribute
+    const curveArray = positions.array as Float32Array
     curvePoints.forEach((point, index) => {
-      positions.setXYZ(index, point[0], point[1], point[2])
+      const offset = index * 3
+      this.curveTo[offset] = point[0]
+      this.curveTo[offset + 1] = point[1]
+      this.curveTo[offset + 2] = point[2]
     })
-    positions.needsUpdate = true
+    const sameTopology = curvePoints.length > 0 && curvePoints.length === this.curveCount
+    const curveChanged =
+      !sameTopology || buffersDiffer(curveArray, this.curveTo, curvePoints.length * 3)
+    // The curve morphs point for point; it cannot morph to or from an empty curve.
+    this.tweenCurve = animate && sameTopology && curveChanged
+    if (this.tweenCurve) {
+      this.curveFrom.set(curveArray)
+    } else {
+      curveArray.set(this.curveTo)
+      positions.needsUpdate = true
+    }
+    this.curveCount = curvePoints.length
     this.curveLine.geometry.setDrawRange(0, curvePoints.length)
 
     const geometrySignature = JSON.stringify([
@@ -882,6 +1127,8 @@ export class ParametricWorkspaceScene {
         this.shapeMesh.geometry = new THREE.BufferGeometry()
         this.shapeMesh.visible = false
       }
+      // The fill cannot morph, so it fades in with the new outline.
+      this.tweenShapeFill = animate
     }
     this.shapeMesh.visible = volumeMode && isSamplerClosed(sampler) && curvePoints.length > 2
 
@@ -890,23 +1137,40 @@ export class ParametricWorkspaceScene {
       transform: { position: [0, 0, 0], rotation: [0, 0, 0], scale: 1 },
     }
     const samplePoints = getSamplerSamplePoints(localSampler)
+    const previousCount = this.markers.count
+    const markerLength = samplePoints.length * 3
     samplePoints.forEach((point, index) => {
-      this.instanceMatrix.makeTranslation(point[0], point[1], point[2])
-      this.markers.setMatrixAt(index, this.instanceMatrix)
+      const offset = index * 3
+      this.markerTo[offset] = point[0]
+      this.markerTo[offset + 1] = point[1]
+      this.markerTo[offset + 2] = point[2]
       const color = colors[index]
       if (color) {
         this.markerColor.set(color.hex)
-        this.markers.setColorAt(index, this.markerColor)
-      }
-      const label = this.markerLabels[index]
-      if (label) {
-        label.position.set(point[0], point[1] + 0.14, point[2])
-        label.visible = true
+        this.colourTo[offset] = this.markerColor.r
+        this.colourTo[offset + 1] = this.markerColor.g
+        this.colourTo[offset + 2] = this.markerColor.b
       }
     })
+    const markersChanged =
+      samplePoints.length !== previousCount ||
+      buffersDiffer(this.markerNow, this.markerTo, markerLength) ||
+      buffersDiffer(this.colourNow, this.colourTo, markerLength, 1e-3)
+    for (let index = 0; index < samplePoints.length; index += 1) {
+      const offset = index * 3
+      // Markers that already exist glide and recolour; new ones grow in place.
+      const existing = animate && index < previousCount
+      for (let channel = 0; channel < 3; channel += 1) {
+        this.markerFrom[offset + channel] = existing
+          ? this.markerNow[offset + channel]
+          : this.markerTo[offset + channel]
+        this.colourFrom[offset + channel] = existing
+          ? this.colourNow[offset + channel]
+          : this.colourTo[offset + channel]
+      }
+      this.markerScaleFrom[index] = existing ? this.markerScaleNow[index] : animate ? 0 : 1
+    }
     this.markers.count = samplePoints.length
-    this.markers.instanceMatrix.needsUpdate = true
-    if (this.markers.instanceColor) this.markers.instanceColor.needsUpdate = true
     this.markerLabels.forEach((label, index) => {
       label.visible = index < samplePoints.length
     })
@@ -919,7 +1183,44 @@ export class ParametricWorkspaceScene {
       this.updateCorrectionVectors(correctionVectors)
     }
 
-    if (!this.transformDragging && !this.volumeDrag) this.applyTransform(sampler.transform)
+    let poseChanged = false
+    this.tweenTransform = !dragging
+    if (this.tweenTransform) {
+      // Read the target pose from the group, then put the current pose back to blend from it.
+      this.groupFromPosition.copy(this.samplerTransformGroup.position)
+      this.groupFromQuaternion.copy(this.samplerTransformGroup.quaternion)
+      this.groupFromScale = this.samplerTransformGroup.scale.x
+      this.frameFromScale.copy(this.volumeFrame.scale)
+      this.applyTransform(sampler.transform)
+      this.groupToPosition.copy(this.samplerTransformGroup.position)
+      this.groupToQuaternion.copy(this.samplerTransformGroup.quaternion)
+      this.groupToScale = this.samplerTransformGroup.scale.x
+      this.frameToScale.copy(this.volumeFrame.scale)
+      poseChanged =
+        this.groupFromPosition.distanceToSquared(this.groupToPosition) > 1e-8 ||
+        Math.abs(this.groupFromQuaternion.dot(this.groupToQuaternion)) < 1 - 1e-7 ||
+        Math.abs(this.groupFromScale - this.groupToScale) > 1e-5 ||
+        this.frameFromScale.distanceToSquared(this.frameToScale) > 1e-8
+    }
+
+    const changed = curveChanged || markersChanged || poseChanged
+    if (animate && (changed || this.tweenStart > 0 || this.tweenShapeFill)) {
+      this.tweenStart = now
+      this.applySamplerFrame(0)
+      if (changed) this.emitMarkerParticles(now, BURST_PARTICLES, 0.55)
+    } else {
+      this.applySamplerFrame(1)
+      this.settleSamplerTween()
+      // Live gestures leave a light trail in the colours being chosen.
+      const moving = changed || dragging
+      if (moving && !initial && !this.reducedMotion && !this.hidden) {
+        if (now - this.lastTrail >= TRAIL_INTERVAL_MS) {
+          this.lastTrail = now
+          this.emitMarkerParticles(now, 1, 0.22)
+        }
+      }
+    }
+
     if (this.hoveredMarker !== null) {
       if (this.hoveredMarker < this.markers.count) this.emitMarkerHover(this.hoveredMarker)
       else this.clearMarkerHover()
@@ -930,12 +1231,8 @@ export class ParametricWorkspaceScene {
 
   setCameraPreset(preset: CameraPreset) {
     if (this.disposed || this.contextLost) return
-    this.controls.target.set(0, 0, 0)
-    this.camera.position.fromArray(getCameraPreset(preset))
-    this.camera.lookAt(this.controls.target)
-    this.controls.update()
+    this.moveCamera(getCameraPreset(preset), [0, 0, 0])
     this.emit({ type: 'camera-change', preset })
-    this.requestRender()
   }
 
   setSelection(bounds: FrameBounds | null) {
@@ -978,14 +1275,11 @@ export class ParametricWorkspaceScene {
     ]
     const direction =
       Math.hypot(...currentDirection) > 0.001 ? currentDirection : getCameraPreset('iso')
-    this.controls.target.fromArray(center)
-    this.camera.position.fromArray(
+    this.moveCamera(
       getFrameCameraPosition(frameBounds, direction, this.camera.fov, this.camera.aspect),
+      center,
     )
-    this.camera.lookAt(this.controls.target)
-    this.controls.update()
     this.emit({ type: 'camera-change', preset: null })
-    this.requestRender()
   }
 
   getDiagnostics(): SceneDiagnostics {
@@ -1004,6 +1298,7 @@ export class ParametricWorkspaceScene {
       curveSegments: CURVE_SEGMENTS,
       hidden: this.hidden,
       pulsing: this.pulseStart > 0,
+      tweening: this.tweenStart > 0 || this.cameraTweenStart > 0,
     }
   }
 
@@ -1060,6 +1355,7 @@ export class ParametricWorkspaceScene {
     })
 
     this.listeners.clear()
+    this.particles.dispose()
     this.volumeField.dispose()
     this.renderer.dispose()
     this.renderer.domElement.remove()

@@ -25,6 +25,7 @@ import { PresetGallery } from './components/PresetGallery'
 import { PreviewModal } from './components/PreviewModal'
 import { UseCaseGallery } from './components/UseCaseGallery'
 import { convertDisc2dShape, getDisc2dShape } from './core/disc2d'
+import { applyOptimalChoice, type OptimalChoice } from './core/harmony'
 import {
   colourCounts,
   createDefaultPlate,
@@ -57,6 +58,8 @@ import {
   saveToLibrary,
 } from './storage'
 import { DiscShapeControls } from './ui/DiscShapeControls'
+import { MonaLisaPanel } from './ui/MonaLisaPanel'
+import { OptimalChoices } from './ui/OptimalChoices'
 import { useModalDialog } from './ui/useModalDialog'
 import { usePlateHistory } from './usePlateHistory'
 
@@ -318,6 +321,14 @@ export default function App() {
       )
     },
     [update],
+  )
+
+  const applyOptimal = useCallback(
+    (choice: OptimalChoice) => {
+      update((current) => applyOptimalChoice(current, choice.patch))
+      notify(`${choice.title} placement applied.`)
+    },
+    [update, notify],
   )
 
   // Disc drags update the present state per frame and commit one undo entry on release.
@@ -589,6 +600,8 @@ export default function App() {
             />
           </div>
 
+          <OptimalChoices state={state} colors={palette} onApply={applyOptimal} />
+
           {state.workspace === '2d' && (
             <DiscShapeControls shape={state.shape2d} onChange={changeDiscShape} />
           )}
@@ -729,6 +742,8 @@ export default function App() {
             <AppPreview colors={palette} />
             <p className="panel-caption">Click to expand and inspect desktop or mobile layouts.</p>
           </section>
+
+          <MonaLisaPanel colors={palette} />
 
           <section className="panel export-panel">
             <div className="panel-heading compact">
