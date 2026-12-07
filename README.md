@@ -43,7 +43,8 @@ Kromaweft is a local-first colour-plate studio. It turns a colour field into a r
 - Keeps the labelled axes, grid, origin, and familiar Iso/Top/Front camera design visible.
 - Drags a closed rigid shape through all three dimensions; its samples generate the palette.
 - The shape is drawn exactly where the palette is sampled, including when it is moved or rotated.
-- Uses camera-facing direct dragging plus Shift-drag for guaranteed back/forward depth, alongside the full transform gizmo and numeric X/Y/Z controls.
+- Uses camera-facing direct dragging plus Shift-drag for guaranteed back/forward depth, alongside the transform gizmo and numeric X/Y/Z controls.
+- A Move/Rotate switch in the canvas toolbar sets the gizmo: Move shows axis arrows, Rotate shows one ring per axis (drag inside the rings to turn freely). Each drag is one undo entry.
 - Uses empty-space orbit plus Iso, Top, Front, and Frame camera controls.
 - Hides graph-only gamut slices and correction vectors while volume mode is active.
 - Preserves the parametric graph as an optional mode.
@@ -209,6 +210,7 @@ src/
     ParametricWorkspaceScene.ts  Three.js graph/volume, sampler, dragging, gizmo, and lifecycle
     RenderScheduler.ts    Coalesced on-demand animation-frame scheduler
     cameraPresets.ts      Camera preset and framing maths
+    samplerPose.ts        Gizmo modes and the rotation order shared with core
     particleSprite.ts     Round sprite texture shared by the particle layers
   ui/
     DiscShapeControls.tsx 2D harmony shape picker

@@ -1,4 +1,13 @@
-import { AlertTriangle, ArrowLeft, Box, Maximize, Pause, Play } from 'lucide-react'
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Box,
+  Maximize,
+  Move3d,
+  Pause,
+  Play,
+  Rotate3d,
+} from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { motionSpeeds } from '../core/motion'
 import type {
@@ -14,6 +23,7 @@ import {
   ParametricWorkspaceScene,
   type WorkspaceSceneEvent,
 } from '../scene/ParametricWorkspaceScene'
+import type { GizmoMode } from '../scene/samplerPose'
 
 interface ParametricWorkspaceProps {
   sampler: SamplerState
@@ -73,6 +83,7 @@ export function ParametricWorkspace({
   const [activePreset, setActivePreset] = useState<CameraPreset | null>('iso')
   const [contextLost, setContextLost] = useState(false)
   const [hover, setHover] = useState<MarkerHover | null>(null)
+  const [gizmoMode, setGizmoMode] = useState<GizmoMode>('translate')
 
   callbacksRef.current = {
     onTransformStart,
@@ -126,6 +137,10 @@ export function ParametricWorkspace({
     sceneRef.current?.setReducedMotion(reducedMotion)
   }, [reducedMotion])
 
+  useEffect(() => {
+    sceneRef.current?.setGizmoMode(gizmoMode)
+  }, [gizmoMode])
+
   const choosePreset = (preset: CameraPreset) => {
     sceneRef.current?.setCameraPreset(preset)
   }
@@ -148,6 +163,31 @@ export function ParametricWorkspace({
             ? `Hue × Lightness × Chroma · ${sampler.kind}`
             : `${sampler.space === 'oklab' ? 'OKLab' : 'OKLCH'} · ${sampler.kind}`}
         </span>
+        <fieldset className="camera-presets">
+          <legend className="sr-only">Gizmo mode</legend>
+          <button
+            type="button"
+            className={`button small ${gizmoMode === 'translate' ? 'primary' : 'ghost'}`}
+            aria-pressed={gizmoMode === 'translate'}
+            onClick={() => setGizmoMode('translate')}
+            disabled={contextLost}
+            title="Drag the arrows to move the shape along X, Y, or Z."
+          >
+            <Move3d size={12} />
+            Move
+          </button>
+          <button
+            type="button"
+            className={`button small ${gizmoMode === 'rotate' ? 'primary' : 'ghost'}`}
+            aria-pressed={gizmoMode === 'rotate'}
+            onClick={() => setGizmoMode('rotate')}
+            disabled={contextLost}
+            title="Drag a ring to turn the shape about X, Y, or Z."
+          >
+            <Rotate3d size={12} />
+            Rotate
+          </button>
+        </fieldset>
         <fieldset className="camera-presets">
           <legend className="sr-only">Camera presets</legend>
           {(['iso', 'top', 'front'] as CameraPreset[]).map((preset) => (
@@ -242,9 +282,15 @@ export function ParametricWorkspace({
             <span className="plane-axis plane-axis-lightness">Lightness →</span>
             <span className="plane-axis plane-axis-chroma">Chroma ↗</span>
             <span className="plane-hint plane-hint-fine">
-              Drag: move · Shift-drag: depth · Empty: orbit
+              {gizmoMode === 'rotate'
+                ? 'Ring: rotate · Drag: move · Empty: orbit'
+                : 'Drag: move · Shift-drag: depth · Empty: orbit'}
             </span>
-            <span className="plane-hint plane-hint-touch">Drag shape: move · Empty: orbit</span>
+            <span className="plane-hint plane-hint-touch">
+              {gizmoMode === 'rotate'
+                ? 'Drag ring: rotate · Empty: orbit'
+                : 'Drag shape: move · Empty: orbit'}
+            </span>
           </div>
         )}
       </div>

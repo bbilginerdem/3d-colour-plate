@@ -614,9 +614,10 @@ input[type="range"] {
   position: relative;
   z-index: 3;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px 12px;
   padding: 10px 12px;
   border-bottom: 1px solid var(--line-soft);
   background: rgba(14, 14, 17, 0.94);

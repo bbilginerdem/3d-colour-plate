@@ -32,6 +32,7 @@ import {
 } from './cameraPresets'
 import { MarkerParticles } from './MarkerParticles'
 import { RenderScheduler } from './RenderScheduler'
+import { type GizmoMode, SAMPLER_EULER_ORDER } from './samplerPose'
 
 export type WorkspaceSceneEvent =
   | { type: 'context-lost' }
@@ -215,6 +216,7 @@ export class ParametricWorkspaceScene {
 
     this.scene.add(this.graphGroup)
     this.scene.add(this.volumeField.group)
+    this.samplerTransformGroup.rotation.order = SAMPLER_EULER_ORDER
     this.scene.add(this.volumeFrame)
     this.volumeFrame.add(this.samplerTransformGroup)
     this.samplerTransformGroup.add(this.samplerGroup)
@@ -715,11 +717,14 @@ export class ParametricWorkspaceScene {
     this.clearMarkerHover()
     const overSampler =
       this.sampler?.field === 'volume' && !this.transformControls.axis && this.intersectSampler()
-    this.renderer.domElement.style.cursor = overSampler
-      ? event.shiftKey
-        ? 'ns-resize'
-        : 'grab'
-      : 'move'
+    // A gizmo handle under the pointer takes the press, so say so with the cursor.
+    this.renderer.domElement.style.cursor = this.transformControls.axis
+      ? 'pointer'
+      : overSampler
+        ? event.shiftKey
+          ? 'ns-resize'
+          : 'grab'
+        : 'move'
   }
 
   private readonly onPointerLeave = () => {
@@ -1226,6 +1231,13 @@ export class ParametricWorkspaceScene {
       else this.clearMarkerHover()
     }
     this.startPulse()
+    this.requestRender()
+  }
+
+  /** Switches the gizmo between moving the sampler and turning it about its axes. */
+  setGizmoMode(mode: GizmoMode) {
+    if (this.disposed) return
+    this.transformControls.setMode(mode)
     this.requestRender()
   }
 
