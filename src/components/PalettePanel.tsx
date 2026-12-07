@@ -9,7 +9,7 @@ interface PalettePanelProps {
 
 export function PalettePanel({ colors, onRoleChange }: PalettePanelProps) {
   return (
-    <div className="palette-panel">
+    <div className="palette-panel" data-tour="palette">
       {colors.map((color, index) => (
         <div className="colour-card" key={color.id}>
           <div className="colour-swatch" style={{ background: color.hex }}>

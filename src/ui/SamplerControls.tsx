@@ -120,7 +120,7 @@ export function SamplerControls({ sampler, onChange }: SamplerControlsProps) {
   }
 
   return (
-    <section className="sampler-controls" aria-label="Sampler controls">
+    <section className="sampler-controls" aria-label="Sampler controls" data-tour="shape">
       <div className="sampler-section-heading">
         <div>
           <span className="eyebrow">Parametric sampler</span>

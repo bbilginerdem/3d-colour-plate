@@ -4,6 +4,7 @@ import type { PlateState } from './core/types'
 
 const CURRENT_KEY = 'kromaweft.current.v1'
 const LIBRARY_KEY = 'kromaweft.library.v1'
+const TOUR_KEY = 'kromaweft.tour.v1'
 const SHARE_PREFIX = 'v5.'
 const SHARE_PREFIXES = ['v5.', 'v4.', 'v3.', 'v2.']
 
@@ -152,3 +153,21 @@ export function downloadBlob(blob: Blob, filename: string) {
 }
 
 export { encodeLegacyState }
+
+/** True once the guided tour has been finished or skipped on this device. */
+export function hasSeenTour() {
+  try {
+    return window.localStorage.getItem(TOUR_KEY) === 'done'
+  } catch {
+    // Without storage the answer cannot be remembered, so do not ask on every visit.
+    return true
+  }
+}
+
+export function markTourSeen() {
+  try {
+    window.localStorage.setItem(TOUR_KEY, 'done')
+  } catch {
+    // Storage is unavailable; the tour stays reachable from the Guide button.
+  }
+}

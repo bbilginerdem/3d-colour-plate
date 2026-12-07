@@ -2,6 +2,7 @@ import {
   Box,
   Braces,
   Circle,
+  CircleQuestionMark,
   Download,
   FileDown,
   FileText,
@@ -48,16 +49,19 @@ import { pngBlob, svgBlob } from './exportPlate'
 import {
   createShareUrl,
   downloadBlob,
+  hasSeenTour,
   hasSharedPlate,
   loadInitialPlate,
   loadLibrary,
   loadStoredPlate,
+  markTourSeen,
   parseProjectFile,
   persistCurrentPlate,
   removeFromLibrary,
   saveToLibrary,
 } from './storage'
 import { DiscShapeControls } from './ui/DiscShapeControls'
+import { GuidedTour } from './ui/GuidedTour'
 import { MonaLisaPanel } from './ui/MonaLisaPanel'
 import { OptimalChoices } from './ui/OptimalChoices'
 import { useModalDialog } from './ui/useModalDialog'
@@ -169,6 +173,7 @@ export default function App() {
   const [previewOpen, setPreviewOpen] = useState(false)
   const [library, setLibrary] = useState<PlateState[]>([])
   const [motionReady, setMotionReady] = useState(false)
+  const [tourOpen, setTourOpen] = useState(false)
   const importRef = useRef<HTMLInputElement>(null)
   const libraryRef = useRef<HTMLElement>(null)
   const toastTimer = useRef<number | undefined>(undefined)
@@ -182,6 +187,10 @@ export default function App() {
   }, [])
 
   const closeLibrary = useCallback(() => setLibraryOpen(false), [])
+  const closeTour = useCallback(() => {
+    setTourOpen(false)
+    markTourSeen()
+  }, [])
   const closePreview = useCallback(() => setPreviewOpen(false), [])
   useModalDialog(libraryOpen, libraryRef, closeLibrary)
 
@@ -217,6 +226,11 @@ export default function App() {
   useEffect(() => {
     if (!initialising) persistCurrentPlate(state)
   }, [initialising, state])
+
+  // First visit: introduce the interface once. The Guide button replays it.
+  useEffect(() => {
+    if (!initialising && !hasSeenTour()) setTourOpen(true)
+  }, [initialising])
 
   useEffect(() => {
     if (motionReady) return
@@ -481,7 +495,7 @@ export default function App() {
           />
           <span className="saved-state">Saved locally</span>
         </div>
-        <div className="header-actions">
+        <div className="header-actions" data-tour="actions">
           <button
             type="button"
             className="button ghost icon-only"
@@ -502,15 +516,39 @@ export default function App() {
           >
             <Redo2 size={15} />
           </button>
-          <button type="button" className="button ghost" onClick={openLibrary}>
+          <button
+            type="button"
+            className="button ghost icon-only"
+            onClick={() => setTourOpen(true)}
+            aria-label="Guided tour"
+            title="Guided tour: what each part does"
+          >
+            <CircleQuestionMark size={15} />
+          </button>
+          <button
+            type="button"
+            className="button ghost"
+            onClick={openLibrary}
+            title="Plates saved on this device"
+          >
             <FolderOpen size={14} />
             My Plates
           </button>
-          <button type="button" className="button ghost" onClick={exportProject}>
+          <button
+            type="button"
+            className="button ghost"
+            onClick={exportProject}
+            title="Download this plate as a project file you can import later"
+          >
             <FileDown size={14} />
             Project
           </button>
-          <button type="button" className="button primary" onClick={shareCurrent}>
+          <button
+            type="button"
+            className="button primary"
+            onClick={shareCurrent}
+            title="Copy a link that holds the whole plate"
+          >
             <Share2 size={14} />
             Share plate
           </button>
@@ -524,7 +562,7 @@ export default function App() {
             <h1>Colour controls</h1>
           </div>
 
-          <div className="control-group">
+          <div className="control-group" data-tour="workspace">
             <div className="control-label">
               <span>Workspace</span>
               <output>{state.workspace === '2d' ? 'Precision' : 'Exploration'}</output>
@@ -553,7 +591,7 @@ export default function App() {
             </div>
           </div>
 
-          <div className="control-group">
+          <div className="control-group" data-tour="count">
             <div className="control-label">
               <span>Colours per plate</span>
               <output>{state.colorCount}</output>
@@ -572,7 +610,7 @@ export default function App() {
             </div>
           </div>
 
-          <div className="control-group range-group">
+          <div className="control-group range-group" data-tour="ranges">
             <RangeControl
               label="Hue"
               value={state.hue}
@@ -646,6 +684,7 @@ export default function App() {
             <button
               type="button"
               className="button secondary"
+              title="Create a variation of this plate"
               onClick={() => {
                 update((current) => randomizePlate(current))
                 notify('New variation generated.')
@@ -657,6 +696,7 @@ export default function App() {
             <button
               type="button"
               className="button ghost"
+              title="Return to the default plate"
               onClick={() => {
                 load(createDefaultPlate())
                 notify('Plate reset.')
@@ -688,7 +728,10 @@ export default function App() {
           </div>
 
           <div className="stage-body">
-            <div className={`stage-canvas ${state.workspace === '3d' ? 'is-3d' : ''}`}>
+            <div
+              className={`stage-canvas ${state.workspace === '3d' ? 'is-3d' : ''}`}
+              data-tour="canvas"
+            >
               {state.workspace === '2d' ? (
                 <DiscEditor
                   state={state}
@@ -727,7 +770,7 @@ export default function App() {
         </section>
 
         <aside className="right-column">
-          <section className="panel preview-panel preview-open">
+          <section className="panel preview-panel preview-open" data-tour="preview">
             <button
               type="button"
               className="preview-open-button"
@@ -746,7 +789,7 @@ export default function App() {
             <p className="panel-caption">Click to expand and inspect desktop or mobile layouts.</p>
           </section>
 
-          <section className="panel export-panel">
+          <section className="panel export-panel" data-tour="export">
             <div className="panel-heading compact">
               <span className="eyebrow">Take it with you</span>
               <h2>Export plate</h2>
@@ -813,6 +856,8 @@ export default function App() {
       <UseCaseGallery onSelect={loadUseCase} />
 
       <PreviewModal colors={palette} open={previewOpen} onClose={closePreview} />
+
+      <GuidedTour open={tourOpen} workspace={state.workspace} onClose={closeTour} />
 
       <footer className="app-footer">
         <span>Kromaweft prototype · Geometry-driven OKLCH colour plates</span>

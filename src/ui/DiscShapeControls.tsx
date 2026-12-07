@@ -44,7 +44,11 @@ export const DiscShapeControls = memo(function DiscShapeControls({
   onChange,
 }: DiscShapeControlsProps) {
   return (
-    <section className="sampler-controls disc-shape-controls" aria-label="2D shape controls">
+    <section
+      className="sampler-controls disc-shape-controls"
+      aria-label="2D shape controls"
+      data-tour="shape"
+    >
       <div className="sampler-section-heading">
         <div>
           <span className="eyebrow">Harmony shape</span>

@@ -82,7 +82,11 @@ export const OptimalChoices = memo(function OptimalChoices({
         : ` · ${Math.round(score.harmony.deviation)}° off`
 
   return (
-    <section className="sampler-controls optimal-choices" aria-label="Optimal choices">
+    <section
+      className="sampler-controls optimal-choices"
+      aria-label="Optimal choices"
+      data-tour="optimal"
+    >
       <div className="sampler-section-heading">
         <div>
           <span className="eyebrow">Harmony &amp; coherence</span>

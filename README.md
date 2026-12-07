@@ -100,6 +100,13 @@ Kromaweft is a local-first colour-plate studio. It turns a colour field into a r
 - A Mona Lisa study sits beside the live canvas and maps the painting's tones onto the palette from dark to light. Each palette change sends its colours through the painting, and Cycle keeps them moving.
 - Designer use-case cards explain how to choose palettes for SaaS, editorial, commerce, and wellness products.
 
+### Guided tour
+
+- A 12-step tour explains what each part of the interface does, one short explanation at a time, with Back, Next, and Skip.
+- It opens once on the first visit and can be replayed from the question-mark button in the header.
+- Each step highlights its part of the page, scrolls it into view, and adapts its wording to the 2D or 3D workspace.
+- Keyboard: Left and Right move between steps, Escape closes; focus stays inside the tour while it is open.
+
 ### Editing and organisation
 
 - Undo/redo with buttons and `Ctrl+Z` / `Ctrl+Shift+Z`.
@@ -202,6 +209,7 @@ src/
     presets.ts           Nine parametric sampler presets and intent descriptions
     sampler.ts           Parametric curves, transforms, and arc-length sampling
     theme.ts             Shadcn/Tailwind token and DESIGN.md generation
+    tour.ts              Guided-tour steps and explanation-card placement
     types.ts             Shared pure TypeScript models
     useCases.ts          Designer use-case starter plates
   scene/
@@ -215,6 +223,7 @@ src/
   ui/
     DiscShapeControls.tsx 2D harmony shape picker
     FormulaControls.tsx   Custom-formula editor with inline validation
+    GuidedTour.tsx        Step-by-step tour overlay with highlight and Back/Next
     MonaLisaPanel.tsx     Mona Lisa recoloured live with the palette
     MotionLayer.tsx       Ambient palette particles (loaded after first interaction)
     OptimalChoices.tsx    Coherence score and optimal placement suggestions
@@ -260,6 +269,7 @@ Relevant local-storage keys:
 ```text
 kromaweft.current.v1
 kromaweft.library.v1
+kromaweft.tour.v1      (set once the guided tour has been finished or skipped)
 ```
 
 Clearing site data removes locally saved plates. Export a project file first if you need a backup.

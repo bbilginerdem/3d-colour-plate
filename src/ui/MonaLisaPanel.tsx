@@ -215,7 +215,7 @@ export const MonaLisaPanel = memo(function MonaLisaPanel({ colors }: MonaLisaPan
   const cycling = playing && !reducedMotion
 
   return (
-    <section className="stage-portrait" aria-label="Mona Lisa palette study">
+    <section className="stage-portrait" aria-label="Mona Lisa palette study" data-tour="portrait">
       <div className="portrait-heading">
         <div>
           <span className="eyebrow">Study</span>
