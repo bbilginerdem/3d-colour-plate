@@ -687,30 +687,33 @@ export default function App() {
             )}
           </div>
 
-          <div className={`stage-canvas ${state.workspace === '3d' ? 'is-3d' : ''}`}>
-            {state.workspace === '2d' ? (
-              <DiscEditor
-                state={state}
-                colors={palette}
-                onDragStart={beginTransaction}
-                onHandlesChange={previewDiscHandles}
-                onDragEnd={commitTransaction}
-              />
-            ) : (
-              <Suspense fallback={<div className="editor-loading">Loading 3D workspace…</div>}>
-                <Workspace3D
+          <div className="stage-body">
+            <div className={`stage-canvas ${state.workspace === '3d' ? 'is-3d' : ''}`}>
+              {state.workspace === '2d' ? (
+                <DiscEditor
                   state={state}
                   colors={palette}
-                  onScrubStart={handleScrubStart}
-                  onPhaseChange={changePhase}
-                  onScrubEnd={handleScrubEnd}
-                  onFallbackTo2D={() => changeWorkspace('2d')}
-                  onTransformStart={handleTransformStart}
-                  onTransformChange={queueTransform}
-                  onTransformEnd={handleTransformEnd}
+                  onDragStart={beginTransaction}
+                  onHandlesChange={previewDiscHandles}
+                  onDragEnd={commitTransaction}
                 />
-              </Suspense>
-            )}
+              ) : (
+                <Suspense fallback={<div className="editor-loading">Loading 3D workspace…</div>}>
+                  <Workspace3D
+                    state={state}
+                    colors={palette}
+                    onScrubStart={handleScrubStart}
+                    onPhaseChange={changePhase}
+                    onScrubEnd={handleScrubEnd}
+                    onFallbackTo2D={() => changeWorkspace('2d')}
+                    onTransformStart={handleTransformStart}
+                    onTransformChange={queueTransform}
+                    onTransformEnd={handleTransformEnd}
+                  />
+                </Suspense>
+              )}
+            </div>
+            <MonaLisaPanel colors={palette} />
           </div>
 
           <div className="palette-heading">
@@ -742,8 +745,6 @@ export default function App() {
             <AppPreview colors={palette} />
             <p className="panel-caption">Click to expand and inspect desktop or mobile layouts.</p>
           </section>
-
-          <MonaLisaPanel colors={palette} />
 
           <section className="panel export-panel">
             <div className="panel-heading compact">

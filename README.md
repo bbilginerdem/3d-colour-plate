@@ -96,7 +96,7 @@ Kromaweft is a local-first colour-plate studio. It turns a colour field into a r
 - Shows HEX and OKLCH values for each colour.
 - Applies the active roles to a live sample dashboard/interface.
 - Click the preview to expand it into a large desktop or mobile layout.
-- A Mona Lisa study maps the painting's tones onto the palette from dark to light. Each palette change sends its colours through the painting, and Cycle keeps them moving.
+- A Mona Lisa study sits beside the live canvas and maps the painting's tones onto the palette from dark to light. Each palette change sends its colours through the painting, and Cycle keeps them moving.
 - Designer use-case cards explain how to choose palettes for SaaS, editorial, commerce, and wellness products.
 
 ### Editing and organisation

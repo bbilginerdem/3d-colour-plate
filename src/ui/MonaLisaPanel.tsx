@@ -215,11 +215,11 @@ export const MonaLisaPanel = memo(function MonaLisaPanel({ colors }: MonaLisaPan
   const cycling = playing && !reducedMotion
 
   return (
-    <section className="panel portrait-panel">
-      <div className="panel-heading compact portrait-heading">
+    <section className="stage-portrait" aria-label="Mona Lisa palette study">
+      <div className="portrait-heading">
         <div>
-          <span className="eyebrow">Palette study</span>
-          <h2>Mona Lisa, recoloured</h2>
+          <span className="eyebrow">Study</span>
+          <h3>Mona Lisa</h3>
         </div>
         <button
           type="button"
@@ -245,9 +245,8 @@ export const MonaLisaPanel = memo(function MonaLisaPanel({ colors }: MonaLisaPan
         />
         {failed && <p role="alert">The painting could not be loaded.</p>}
       </div>
-      <p className="panel-caption">
-        Tones map onto the palette from dark to light, and every palette change sends its colours
-        through the painting. Leonardo da Vinci, c. 1503–1519; public-domain reproduction.
+      <p className="portrait-caption">
+        Tones follow the palette, dark to light. Leonardo da Vinci, c. 1503–1519; public domain.
       </p>
     </section>
   )

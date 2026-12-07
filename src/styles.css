@@ -508,6 +508,37 @@ input[type="range"] {
   min-height: 490px;
 }
 
+/* The live canvas and the painting it recolours sit side by side. */
+.stage-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(168px, 27%, 250px);
+  gap: 12px;
+  margin: 0 16px;
+}
+
+.stage-body .stage-canvas {
+  min-width: 0;
+  margin: 0;
+}
+
+.stage-portrait {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: 14px;
+  background: #0d0d10;
+}
+
+.portrait-caption {
+  margin: 0;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.45;
+}
+
 .disc-editor {
   position: relative;
   width: min(88%, 500px);
@@ -1291,38 +1322,39 @@ input[type="range"] {
   padding: 18px;
 }
 
-.portrait-panel {
-  padding: 18px;
-}
-
 .portrait-heading {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
 }
 
 .portrait-frame {
   position: relative;
   display: grid;
+  flex: 1;
   place-items: center;
-  aspect-ratio: 500 / 745;
+  min-height: 0;
   overflow: hidden;
   border: 1px solid var(--line-soft);
-  border-radius: 12px;
+  border-radius: 10px;
   background: #0e0e11;
 }
 
 .portrait-frame canvas {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
   height: 100%;
+  object-fit: cover;
+  object-position: 50% 22%;
 }
 
 .portrait-frame p {
-  position: absolute;
+  position: relative;
   margin: 0;
-  padding: 0 16px;
+  padding: 0 12px;
   color: var(--muted);
   font-size: 11px;
   text-align: center;
@@ -2186,6 +2218,15 @@ input[type="range"] {
   .modal-heading {
     align-items: flex-start;
     flex-direction: column;
+  }
+
+  .stage-body {
+    grid-template-columns: 1fr;
+  }
+
+  .stage-portrait .portrait-frame {
+    flex: none;
+    aspect-ratio: 500 / 560;
   }
 
   .stage-canvas,
