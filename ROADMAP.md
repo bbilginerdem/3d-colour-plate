@@ -43,8 +43,7 @@ Baselines, for comparing later work:
 2. **Profile the drag budget.** `AGENTS.md` sets 60 fps during drag on a mid-tier laptop with no React re-render per pointermove, and M5 closed without a recorded profile. Record performance traces for a 2D anchor drag, a 3D gizmo drag and a direct volume drag, and add the numbers to the baselines above.
 3. **Move the motion layer's Three.js code into `src/scene/`.** `src/ui/MotionLayer.tsx` creates its own renderer, scene, geometry and material, which `AGENTS.md` reserves for the scene layer. Move it behind a subscribe/update class like `ParametricWorkspaceScene`.
 4. **Run the verification in CI.** No workflow runs typecheck, tests, lint and build on push; only the Vercel deployment builds the app. Add a GitHub Actions workflow that uses pnpm.
-5. **Settle on one package manager.** Both `pnpm-lock.yaml` and `package-lock.json` are committed; the README calls pnpm the primary workflow, while `AGENTS.md` lists `npm run` commands. See Open decisions.
-6. **Re-run Lighthouse** on a production build that includes the 2D harmony shapes, and update the baseline.
+5. **Re-run Lighthouse** on a production build that includes the 2D harmony shapes, and update the baseline.
 
 ## Spec 002: mobile apps (active)
 
@@ -77,5 +76,4 @@ Each needs its own spec in `specs/` before work starts. These come from the READ
 ## Open decisions
 
 1. **Pro export sizes:** keep the 4K/8K notice, unlock the sizes for everyone, or hide them until billing exists. Spec 002 hides them in the native apps either way.
-2. **Package manager:** pnpm only (set `packageManager`, update `AGENTS.md`, delete `package-lock.json`), or keep both lockfiles and check in CI that they agree.
-3. **Spec 002 inputs before M3:** app ID, store name, canonical share domain (the Vercel subdomain or a custom domain) and developer accounts.
+2. **Spec 002 inputs before M3:** app ID, store name, canonical share domain (the Vercel subdomain or a custom domain) and developer accounts.

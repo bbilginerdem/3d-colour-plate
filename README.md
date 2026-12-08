@@ -151,7 +151,7 @@ pnpm install
 pnpm run dev
 ```
 
-Use `pnpm install` after changing dependencies. npm is also supported, but pnpm is the primary verified workflow.
+Use `pnpm install` after changing dependencies. The project uses pnpm only; `pnpm-lock.yaml` is the single lockfile.
 
 Open the URL printed by Vite, usually:
 

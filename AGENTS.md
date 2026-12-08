@@ -34,9 +34,9 @@ storage, and export run in the browser. PlateState is the single source of truth
 - Dispose geometries/materials/textures on unmount; handle webglcontextlost.
 
 ## Verification (must pass before you report done)
-- npm run typecheck
-- npm run test        (vitest: colour round-trips, sampling golden tests, migrations)
-- npm run build
+- pnpm run typecheck
+- pnpm run test       (vitest: colour round-trips, sampling golden tests, migrations)
+- pnpm run build
 
 ## Working agreement
 - Implement ONE milestone from the active spec per session. Plan first: list
